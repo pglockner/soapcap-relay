@@ -14,11 +14,14 @@ struct TranscriptFile: FileDocument {
     /// `about` is the session in a few words, as on a note's first line
     /// ("53 minutes, telehealth"). The transcript is laid out by its minutes
     /// when each line's time is known, and otherwise goes in as it is.
-    init(transcript: String, times: [Int], pauses: [SessionPause], about: String) {
+    /// `noNamesFound` is for a long transcript in which no name was found,
+    /// which the second line then warns of.
+    init(transcript: String, times: [Int], pauses: [SessionPause], about: String, noNamesFound: Bool = false) {
         let body = MinuteIndex(text: transcript, times: times, pauses: pauses)?.plainText ?? transcript
         text = """
             Transcript, \(about)
-            De-identified by Soapcap, which is best effort: read it through before sharing it.
+            \(noNamesFound ? "De-identified by Soapcap, which found no names in it: read it through before sharing it."
+                : "De-identified by Soapcap, which is best effort: read it through before sharing it.")
 
             \(body)
 

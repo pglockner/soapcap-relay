@@ -43,6 +43,8 @@ final class SessionModel: ObservableObject {
     /// succeeded. Only then is saving it to a file offered, and a note
     /// drafted from it is de-identified in turn.
     @Published var transcriptIsDeidentified = false
+    /// Whether de-identifying the transcript replaced any name.
+    @Published var transcriptNamesFound = true
     @Published var note = ""
     /// Whether the note on hand was de-identified, and that step succeeded.
     @Published var noteIsDeidentified = false
@@ -58,10 +60,26 @@ final class SessionModel: ObservableObject {
     private var screen: Stage { stage == .note ? .note : .transcript }
 
     /// What stands under the transcript or the note, whichever is on screen.
-    /// Under a de-identified transcript, it also says when the note isn't.
+    /// Under a de-identified transcript, it also says when no name was found
+    /// in it, and when the note isn't de-identified.
     var notice: String {
-        guard screen == .transcript, transcriptIsDeidentified, !warning(on: .note).isEmpty else { return notes[screen] }
-        return [notes[.transcript], "Note: not de-identified. Go to the note to try again."].filter { !$0.isEmpty }.joined(separator: "\n")
+        guard screen == .transcript, transcriptIsDeidentified else { return notes[screen] }
+        return [notes[.transcript],
+                noNamesFound ? "No names were found. If anyone was named in this session, the name is still in the transcript: read it through." : "",
+                warning(on: .note).isEmpty ? "" : "Note: not de-identified. Go to the note to try again."]
+            .filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    /// A de-identified transcript long enough that having no names in it is
+    /// unlikely, in which none was found: one may have been missed.
+    var noNamesFound: Bool {
+        transcriptIsDeidentified && !transcriptNamesFound && Self.words(transcript) >= Transcript.shortWords
+    }
+
+    /// The words said, speaker labels aside. Times are kept apart from the
+    /// transcript, so none are counted.
+    static func words(_ transcript: String) -> Int {
+        LabeledText(transcript, kind: .transcript).body.split(whereSeparator: \.isWhitespace).count
     }
 
     /// The banner over the transcript or the note, whichever is on screen.
@@ -289,6 +307,7 @@ final class SessionModel: ObservableObject {
                 guard let d else { return show(back) }
                 transcript = d.text
                 transcriptIsDeidentified = true
+                transcriptNamesFound = d.namesFound
                 notes.tell("Transcript: \(d.summary)", on: .transcript)
             }
             if !note.isEmpty, !noteIsDeidentified {
@@ -306,10 +325,12 @@ final class SessionModel: ObservableObject {
         }
     }
 
-    /// The transcript as a text file, for Save transcript.
+    /// The transcript as a text file, for Save transcript. Whether names
+    /// were found is passed on here, not left to the file's default.
     var transcriptFile: TranscriptFile {
         TranscriptFile(transcript: transcript, times: lineTimes, pauses: pauses,
-                       about: SessionLine.line(minutes: elapsed / 60, type: settings.sessionType))
+                       about: SessionLine.line(minutes: elapsed / 60, type: settings.sessionType),
+                       noNamesFound: noNamesFound)
     }
 
     /// A note for a Mac with too little memory for the chosen model, or nil.
@@ -475,7 +496,7 @@ final class SessionModel: ObservableObject {
         capture = nil
         draftRun.stop()
         liveLines = []; transcript = ""; lineTimes = []; pauses = []; note = ""; notes = ScreenNotes(); copied = false
-        transcriptIsDeidentified = false; noteIsDeidentified = false; deidentifyWanted = false; deidentifyError = ""
+        transcriptIsDeidentified = false; transcriptNamesFound = true; noteIsDeidentified = false; deidentifyWanted = false; deidentifyError = ""
         phase = .idle
         refreshDeidentify()
     }

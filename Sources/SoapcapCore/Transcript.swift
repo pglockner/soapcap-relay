@@ -5,6 +5,11 @@ import Foundation
 ///     Therapist: How was the week?
 ///     Client: Rough. I barely slept.
 public enum Transcript {
+    /// Under this many words a transcript is short: too short to fill every
+    /// section of a note, and too short for having no names in it to be
+    /// worth a caution. A guess; no sample is that short and nameless.
+    public static let shortWords = 150
+
     /// One speaker's uninterrupted run of segments.
     public struct Turn: Equatable, Sendable {
         public var speaker: String

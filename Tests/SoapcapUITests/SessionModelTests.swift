@@ -531,6 +531,66 @@ final class SessionModelTests: XCTestCase {
             """)
     }
 
+    /// A session of `count` words, speaker labels aside, with one date in it.
+    private func spoken(_ count: Int) -> FakeCapture {
+        FakeCapture([Segment(speaker: "Therapist", start: 0, end: 1, id: 1, text: "On Tuesday then"),
+                     Segment(speaker: "Client", start: 2, end: 3, id: 1, text: (4...count).map { "w\($0)" }.joined(separator: " "))])
+    }
+
+    private let noNames = "No names were found. If anyone was named in this session, the name is still in the transcript: read it through."
+
+    /// De-identified as the session stops, by the app's own de-identifying
+    /// with a detector that finds only the date.
+    private func deidentifiedWithoutNames(_ count: Int) async -> SessionModel {
+        settings.deidentify = true
+        let m = await recording(spoken(count), deidentifying: installedModel(Files(), installed: true, detector: ScriptedDetector(words: ["Tuesday": "DATE"])).1)
+        m.stop()
+        await waitFor("the transcript, de-identified") { m.phase == .transcript && m.transcriptIsDeidentified }
+        return m
+    }
+
+    func testALongTranscriptWithNoNameFoundSaysSoAndSoDoesItsFile() async {
+        let m = await deidentifiedWithoutNames(150)
+        XCTAssertEqual(SessionModel.words(m.transcript), 150)
+        XCTAssertEqual(m.notice, "Transcript: 1 identifying detail replaced (date)\n" + noNames)
+        XCTAssertEqual(m.transcriptFile.text.split(separator: "\n")[1],
+                       "De-identified by Soapcap, which found no names in it: read it through before sharing it.")
+    }
+
+    func testAShortTranscriptWithNoNameFoundDoesNot() async {
+        let m = await deidentifiedWithoutNames(149)
+        XCTAssertEqual(m.notice, "Transcript: 1 identifying detail replaced (date)")
+        XCTAssertEqual(m.transcriptFile.text.split(separator: "\n")[1],
+                       "De-identified by Soapcap, which is best effort: read it through before sharing it.")
+    }
+
+    func testATranscriptNotDeidentifiedNeverSaysNoNamesWereFound() async {
+        settings.deidentify = true
+        deidentifier.error = DeidentifyError.lineCountChanged
+        let m = await recording(spoken(150))
+        m.stop()
+        await waitFor("the transcript, not de-identified") { m.phase == .transcript && !m.warning.isEmpty }
+        XCTAssertFalse(m.noNamesFound)
+        XCTAssertFalse(m.notice.contains("No names"), m.notice)
+    }
+
+    func testWithTheNoteNotDeidentifiedEitherBothNoticesShow() async {
+        settings.deidentify = true
+        deidentifier.namesFound = false
+        let m = await recording(spoken(150))
+        m.stop()
+        await waitFor("the transcript, de-identified") { m.phase == .transcript && m.transcriptIsDeidentified }
+        deidentifier.error = DeidentifyError.lineCountChanged
+        m.draft()
+        await waitFor("note") { m.phase == .note }
+        XCTAssertFalse(m.notice.contains("No names"), m.notice)      // the transcript's alone
+        m.go(to: .transcript)
+        XCTAssertEqual(m.notice, "Transcript: 1 identifying detail replaced (first name)\n" + noNames
+                       + "\nNote: not de-identified. Go to the note to try again.")
+        m.newSession()
+        XCTAssertFalse(m.noNamesFound)
+    }
+
     func testDeidentifyingAfterTheNoteIsDraftedGoesOverTheNoteToo() async {
         let m = await recording(FakeCapture(hello))
         m.stop()

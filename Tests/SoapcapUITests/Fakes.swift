@@ -71,13 +71,16 @@ let hello = [Segment(speaker: "Therapist", start: 0, end: 1, id: 1, text: "hi Bo
     var availability = ModelAvailability.ready
     var error: Error?
     var kinds: [LabeledText.Kind] = []
+    /// What it says it found; "Bob" is replaced either way.
+    var namesFound = true
 
     func refresh() -> ModelAvailability { availability }
 
     func deidentify(_ text: String, kind: LabeledText.Kind) async throws -> Deidentified {
         kinds.append(kind)
         if let error { throw error }
-        return Deidentified(text: text.replacingOccurrences(of: "Bob", with: "[FIRST_NAME_1]"), summary: "1 identifying detail replaced (first name)")
+        return Deidentified(text: text.replacingOccurrences(of: "Bob", with: "[FIRST_NAME_1]"), summary: "1 identifying detail replaced (first name)",
+                            namesFound: namesFound)
     }
 }
 

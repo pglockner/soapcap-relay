@@ -1,4 +1,5 @@
 import Foundation
+import SoapcapCore
 
 public struct DraftedNote: Equatable, Sendable {
     public var text: String
@@ -97,7 +98,7 @@ public struct NoteDrafter: Sendable {
         // can't fill every section, so there only a missing section counts;
         // one with no client speech has nothing to fill them with, so it
         // gets the one draft.
-        let lenient = transcript.split(whereSeparator: \.isWhitespace).count < 150
+        let lenient = transcript.split(whereSeparator: \.isWhitespace).count < Transcript.shortWords
         let limit = hasClient ? max(attempts, 1) : 1
         var best: (note: String, faults: [String], cutOff: Bool)?
         var tries = 0

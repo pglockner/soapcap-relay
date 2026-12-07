@@ -4,10 +4,15 @@ public struct Deidentified: Equatable, Sendable {
     public let text: String
     /// One line, e.g. "4 identifying details replaced (first name, phone)".
     public let summary: String
+    /// Whether any of what was replaced is a name (first name, last name,
+    /// username). A model that has stopped working still finds dates and
+    /// numbers, so the summary alone can't say this.
+    public let namesFound: Bool
 
-    public init(text: String, summary: String) {
+    public init(text: String, summary: String, namesFound: Bool = true) {
         self.text = text
         self.summary = summary
+        self.namesFound = namesFound
     }
 }
 
@@ -36,6 +41,12 @@ public struct Deidentifier: Sendable {
         }
         let (redacted, summary) = Redactor.redact(body, spans)
         guard let joined = labeled.rejoined(with: redacted) else { throw DeidentifyError.lineCountChanged }
-        return Deidentified(text: joined, summary: summary)
+        // The spans the redactor kept: a name inside a longer span wasn't replaced as a name.
+        let namesFound = SpanFilter.removingOverlaps(spans).contains { Self.nameLabels.contains($0.label) }
+        return Deidentified(text: joined, summary: summary, namesFound: namesFound)
     }
+
+    /// The labels that are a person's name. USERNAME counts: the model
+    /// sometimes takes a lone first name for one.
+    static let nameLabels: Set<String> = ["FIRST_NAME", "LAST_NAME", "USERNAME"]
 }

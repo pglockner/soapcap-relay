@@ -152,7 +152,20 @@ final class DeidentifierTests: XCTestCase {
 
     func testNothingFoundLeavesTheTextUnchanged() async throws {
         let result = try await Deidentifier(detector: ScriptedDetector()).deidentify("Therapist: How was your week", kind: .transcript)
-        XCTAssertEqual(result, Deidentified(text: "Therapist: How was your week", summary: "no identifying details found"))
+        XCTAssertEqual(result, Deidentified(text: "Therapist: How was your week", summary: "no identifying details found", namesFound: false))
+    }
+
+    func testOnlyANameCountsAsANameFound() async throws {
+        let text = "Client: On March 4th I rang 555-0199 and wrote to me@example.com."
+        let others = try await Deidentifier(detector: ScriptedDetector(pieces: [("me@example.com", "EMAIL")])).deidentify(text, kind: .transcript)
+        XCTAssertFalse(others.namesFound)
+        XCTAssertTrue(others.summary.hasPrefix("3 identifying details replaced"), others.summary)
+        let username = try await Deidentifier(detector: ScriptedDetector(pieces: [("Mary", "USERNAME")])).deidentify("Client: It's Mary.", kind: .transcript)
+        XCTAssertTrue(username.namesFound)
+        // A name the redactor dropped inside a longer span wasn't replaced as a name.
+        let inside = try await Deidentifier(detector: ScriptedDetector(pieces: [("me@example.com", "EMAIL"), ("me", "FIRST_NAME")]))
+            .deidentify("Client: write to me@example.com", kind: .transcript)
+        XCTAssertFalse(inside.namesFound)
     }
 
     func testAFailingDetectorThrowsInsteadOfPassingTextThrough() async {
