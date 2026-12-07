@@ -11,7 +11,7 @@ final class DeidentifyTestTests: XCTestCase {
 
     /// The verdict a detector earns, and the setup's state after it.
     private func verdict(_ detector: ScriptedDetector) async -> (DeidentifyTest.State, ModelSetup.State) {
-        let setup = ModelSetup(download: { _ in }, verify: {}, isReady: true)
+        let setup = ModelSetup(download: { _ in }, verify: {}, presence: { .complete }, defaults: MemoryDefaults(), delete: {})
         let test = DeidentifyTest(deidentifying: ModelDeidentifying(detector: detector, setup: setup))
         test.start()
         XCTAssertFalse(test.canStart)

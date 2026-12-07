@@ -1,4 +1,5 @@
 import SoapcapCore
+import SoapcapDeidentify
 import SwiftUI
 
 // Drafting, with its steps and memory charts, and the note.
@@ -60,7 +61,7 @@ private func previewTrail(from: Int, to: Int, swapGB: Double = 0) -> [MemoryStat
     sampleScreen {
         $0.phase = .note
         $0.note = "53 minutes, telehealth\n\nSUBJECTIVE:\nThe client reported sleeping better since starting the breathing exercises.\n\nOBJECTIVE:\nOn time via video. Engaged. Affect congruent; mood stressed. Speech clear. Thought process linear. Insight good; judgment intact. No psychomotor abnormalities. No SI/HI reported.\n\nASSESSMENT:\nSleep is improving; conflict at home remains a stressor.\n\nPLAN:\nContinue the breathing exercises nightly. Return next week."
-        $0.notice = "No Client lines in the transcript — the Subjective and the Objective are left for you to complete."
+        $0.notes[.note] = "No Client lines in the transcript — the Subjective and the Objective are left for you to complete."
     }
 }
 
@@ -69,5 +70,15 @@ private func previewTrail(from: Int, to: Int, swapGB: Double = 0) -> [MemoryStat
         $0.phase = .note
         $0.note = "53 minutes, telehealth\n\nSUBJECTIVE:\nThe client reported sleeping better since starting the breathing exercises.\n\nOBJECTIVE:\nOn time via video. Engaged. Affect congruent; mood stressed. Speech clear. Thought process linear. Insight good; judgment intact. No psychomotor abnormalities. No SI/HI reported.\n\nASSESSMENT:\nSleep is improving; conflict at home remains a stressor.\n\nPLAN:\nContinue the breathing exercises nightly. Return next week."
         $0.copied = true
+    }
+}
+
+#Preview("Note, not de-identified") {
+    sampleScreen {
+        $0.phase = .note
+        $0.note = "53 minutes, telehealth\n\nSUBJECTIVE:\nThe client reported sleeping better since starting the breathing exercises."
+        $0.transcriptIsDeidentified = true
+        $0.deidentifyWanted = true
+        $0.deidentifyError = DeidentifyError.lineCountChanged.localizedDescription
     }
 }

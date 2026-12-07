@@ -14,9 +14,11 @@ import SwiftUI
     }
 }
 
-/// The de-identification model in a given state.
-@MainActor private func setup(_ state: ModelSetup.State) -> ModelSetup {
-    let setup = ModelSetup(isReady: true)
+/// The de-identification model in a given state, and whether it was ever installed.
+@MainActor private func setup(_ state: ModelSetup.State, installed: Bool = true) -> ModelSetup {
+    let defaults = MemoryDefaults()
+    defaults.set(installed, forKey: SessionSettings.Key.deidentifyModelInstalled)
+    let setup = ModelSetup(presence: { .complete }, defaults: defaults, delete: {})
     setup.show(state)
     return setup
 }
@@ -30,7 +32,11 @@ import SwiftUI
 
 #Preview("Settings, Bonsai installed") { SettingsView(test: SessionModel().modelTest, deidentifyTest: testedDeidentify(.idle), downloads: downloads(bonsai: .ready)) }
 
-#Preview("Settings, model missing") { SettingsView(test: SessionModel().modelTest, deidentifyTest: testedDeidentify(.idle), setup: setup(.missing)) }
+#Preview("Settings, model missing") { SettingsView(test: SessionModel().modelTest, deidentifyTest: testedDeidentify(.idle), setup: setup(.missing, installed: false)) }
+
+#Preview("Settings, model gone since it was installed") {
+    SettingsView(test: SessionModel().modelTest, deidentifyTest: testedDeidentify(.idle), setup: setup(.missing)).defaultScrollAnchor(.bottom)
+}
 
 #Preview("Settings, downloading") {
     SettingsView(test: SessionModel().modelTest, deidentifyTest: testedDeidentify(.idle), setup: setup(.working(file: "weights.safetensors", fraction: 0.43)))

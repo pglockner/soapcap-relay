@@ -180,8 +180,10 @@ also frees its disk.
 ### De-identification model
 
 The model is kept in
-`~/Library/Application Support/Soapcap/deidentify-model`; delete that
-folder to remove it. The text is read twice and the findings merged: a
+`~/Library/Application Support/Soapcap/deidentify-model`; **Remove** in
+Settings deletes it. Deleting that folder by hand looks to the app like a
+lost model, so with **De-identify by default** on, each session warns that
+it is gone. The text is read twice and the findings merged: a
 detection pass in short overlapping chunks, and a context pass in long
 ones. When the app is started from a terminal, `SOAPCAP_DEIDENTIFY_MODEL`
 names a different folder, whose files must still match the pinned

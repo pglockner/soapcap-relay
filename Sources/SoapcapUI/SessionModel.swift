@@ -44,18 +44,36 @@ final class SessionModel: ObservableObject {
     /// drafted from it is de-identified in turn.
     @Published var transcriptIsDeidentified = false
     @Published var note = ""
+    /// Whether the note on hand was de-identified, and that step succeeded.
+    @Published var noteIsDeidentified = false
+    /// Whether de-identifying was asked for in this session, chosen or by
+    /// default. From then on, whatever still has names in it says so.
+    @Published var deidentifyWanted = false
+    /// Why the last attempt at de-identifying failed.
+    @Published var deidentifyError = ""
     /// What stands under the transcript and under the note.
-    @Published private var notes = ScreenNotes()
+    @Published var notes = ScreenNotes()
+
+    /// The transcript or the note: the one on screen, or being worked on.
+    private var screen: Stage { stage == .note ? .note : .transcript }
+
     /// What stands under the transcript or the note, whichever is on screen.
+    /// Under a de-identified transcript, it also says when the note isn't.
     var notice: String {
-        get { notes.notice }
-        set { notes.notice = newValue }
+        guard screen == .transcript, transcriptIsDeidentified, !warning(on: .note).isEmpty else { return notes[screen] }
+        return [notes[.transcript], "Note: not de-identified. Go to the note to try again."].filter { !$0.isEmpty }.joined(separator: "\n")
     }
-    /// Set when de-identifying was asked for and failed: what is on screen
-    /// still has names in it.
-    var warning: String {
-        get { notes.warning }
-        set { notes.warning = newValue }
+
+    /// The banner over the transcript or the note, whichever is on screen.
+    var warning: String { warning(on: screen) }
+
+    /// Set while de-identifying was asked for and that text still has names
+    /// in it, until it is de-identified or the session ends.
+    func warning(on step: Stage) -> String {
+        let undone = step == .note ? !note.isEmpty && !noteIsDeidentified : !transcriptIsDeidentified
+        guard deidentifyWanted, undone else { return "" }
+        return ["Not de-identified. This \(step == .note ? "note" : "transcript") still contains names and other identifying details.",
+                modelTrouble.isEmpty ? deidentifyError : modelTrouble].filter { !$0.isEmpty }.joined(separator: "\n")
     }
     @Published var elapsed = 0      // seconds recorded; stands still while paused
     @Published var liveLines: [LiveLine] = []
@@ -77,8 +95,11 @@ final class SessionModel: ObservableObject {
     /// the last time the checks were gathered: when the app opened, or
     /// whenever Check was last chosen.
     @Published var needsAttention = false
-    /// Whether the de-identification model is installed, so De-identify is offered.
+    /// Whether the de-identification model can be used, so De-identify is offered.
     @Published private(set) var canDeidentify = false
+    /// Why a model that was set up here can't be used now, as of the last
+    /// look: the banner says so for as long as it lasts.
+    @Published var modelTrouble = ""
     let settings: SessionSettings
     /// The labels this session was recorded with; Settings may change mid-session.
     private var labels = (mic: "", system: "")
@@ -115,17 +136,26 @@ final class SessionModel: ObservableObject {
         readMemory = memory
         checkup = Checkup(gather: checks ?? Checkup.everything(settings: settings, memory: memory), fixer: fixer)
         format = settings.format
-        canDeidentify = self.deidentifying.isReady
+        refreshDeidentify()
     }
 
-    /// Call when the model may have been installed since the window opened.
-    func refreshDeidentify() { canDeidentify = deidentifying.isReady }
+    /// Looks at the model again: call when it may have been installed,
+    /// removed or found faulty since the last look.
+    @discardableResult func refreshDeidentify() -> ModelAvailability {
+        let availability = deidentifying.refresh()
+        canDeidentify = availability == .ready
+        modelTrouble = availability.trouble
+        return availability
+    }
 
-    /// Replaces identifying text, or sets `warning` and returns nil: the
-    /// session's text is kept, but never shown as if it had been checked.
-    private func deidentified(_ text: String, kind: LabeledText.Kind, what: String) async -> Deidentified? {
+    /// Replaces identifying text, or keeps why it couldn't and returns nil:
+    /// the session's text is kept, but never shown as if it had been checked.
+    private func deidentified(_ text: String, kind: LabeledText.Kind) async -> Deidentified? {
         do { return try await deidentifying.deidentify(text, kind: kind) } catch {
-            warning = "Not de-identified. This \(what) still contains names and other identifying details.\n\(error.localizedDescription)"
+            // A model whose files failed their check is not offered again,
+            // and its state, which outlasts this attempt, says why.
+            deidentifyError = error is ModelCheckError ? "" : error.localizedDescription
+            refreshDeidentify()
             return nil
         }
     }
@@ -133,7 +163,7 @@ final class SessionModel: ObservableObject {
     func start() {
         guard phase == .idle else { return }
         modelTest.stop()        // a session has the Mac to itself
-        notice = ""; warning = ""; copied = false; liveLines = []; stopwatch = Stopwatch(); elapsed = 0
+        notes = ScreenNotes(); copied = false; liveLines = []; stopwatch = Stopwatch(); elapsed = 0
         phase = .working("Starting…")
         labels = (settings.micLabel, settings.systemLabel)
         let locale = settings.locale, echoCancellation = settings.echoCancellation
@@ -229,47 +259,52 @@ final class SessionModel: ObservableObject {
             phase = .error("No speech was captured.\n\nUse Check permissions to see whether Soapcap can use the microphone and hear the call.")
             return
         }
-        notice = Transcript.oneSidedNotice(segments, mic: labels.mic, system: labels.system) ?? ""
+        notes[.transcript] = Transcript.oneSidedNotice(segments, mic: labels.mic, system: labels.system) ?? ""
         phase = .transcript
-        if settings.deidentify { deidentify() }
-    }
-
-    /// Replaces names and other identifying details in the transcript, and
-    /// in the note as well if one has been drafted, so that the two agree.
-    /// Done as the session stops when Settings says so, and otherwise when
-    /// chosen from the transcript.
-    func deidentify() {
-        guard phase == .transcript, canDeidentify, !transcriptIsDeidentified else { return }
-        let gen = generation
-        warning = ""
-        phase = .working("De-identifying the transcript…")
-        Task {
-            let d = await deidentified(transcript, kind: .transcript, what: "transcript")
-            guard gen == generation else { return }
-            if let d {
-                transcript = d.text
-                transcriptIsDeidentified = true
-                tell("Transcript: \(d.summary)")
-                if !note.isEmpty {
-                    // The note's own banner and notices, while it isn't on screen.
-                    put(.note)
-                    phase = .working("De-identifying the note…")
-                    let n = await deidentified(note, kind: .note, what: "note")
-                    guard gen == generation else { return }
-                    if let n {
-                        // A note kept with its names in it is not the one here now.
-                        if n.text != note { note = n.text; copied = false }
-                        tell("Note: \(n.summary)")
-                    }
-                    put(.transcript)
-                }
-            }
-            phase = .transcript
+        let availability = refreshDeidentify()
+        guard settings.deidentify else { return }
+        switch availability {
+        case .ready: deidentify()
+        case .unusable: deidentifyWanted = true         // the banner says why
+        case .notSetUp: break
         }
     }
 
-    /// Adds a line to what stands under the transcript or the note.
-    private func tell(_ line: String) { notes.tell(line) }
+    /// Replaces names and other identifying details in whichever of the
+    /// transcript and the note still has them, so that the two agree, then
+    /// goes back to the screen it was chosen on. Done as the session stops
+    /// when Settings says so, and otherwise when chosen from the transcript,
+    /// or from a note that still has names in it.
+    func deidentify() {
+        let noteUndone = !note.isEmpty && !noteIsDeidentified
+        guard phase == .transcript || phase == .note, canDeidentify, !transcriptIsDeidentified || noteUndone else { return }
+        let gen = generation, back: Stage = phase == .note ? .note : .transcript
+        deidentifyWanted = true
+        deidentifyError = ""
+        phase = .working(transcriptIsDeidentified ? "De-identifying the note…" : "De-identifying the transcript…")
+        Task {
+            if !transcriptIsDeidentified {
+                let d = await deidentified(transcript, kind: .transcript)
+                guard gen == generation else { return }
+                guard let d else { return show(back) }
+                transcript = d.text
+                transcriptIsDeidentified = true
+                notes.tell("Transcript: \(d.summary)", on: .transcript)
+            }
+            if !note.isEmpty, !noteIsDeidentified {
+                phase = .working("De-identifying the note…")
+                let n = await deidentified(note, kind: .note)
+                guard gen == generation else { return }
+                if let n {
+                    // A note kept with its names in it is not the one here now.
+                    if n.text != note { note = n.text; copied = false }
+                    noteIsDeidentified = true
+                    notes.tell("Note: \(n.summary)", on: .note)
+                }
+            }
+            show(back)
+        }
+    }
 
     /// The transcript as a text file, for Save transcript.
     var transcriptFile: TranscriptFile {
@@ -306,17 +341,17 @@ final class SessionModel: ObservableObject {
                 return
             }
             note = drafted.text
+            noteIsDeidentified = false
             draftedFormat = noteFormat.rawValue
             var notices = drafted.warnings
-            put(.note)
-            warning = ""
-            if transcriptIsDeidentified {
+            // Not with a model that has gone since: the note's banner says so.
+            if transcriptIsDeidentified, refreshDeidentify() == .ready {
                 phase = .working("De-identifying the note…")
-                let d = await deidentified(note, kind: .note, what: "note")
+                let d = await deidentified(note, kind: .note)
                 guard gen == generation else { return }
-                if let d { note = d.text; notices.append("Note: \(d.summary)") }
+                if let d { note = d.text; noteIsDeidentified = true; notices.append("Note: \(d.summary)") }
             }
-            notice = notices.joined(separator: "\n")
+            notes[.note] = notices.joined(separator: "\n")
             copied = false
             phase = .note
         }
@@ -389,12 +424,8 @@ final class SessionModel: ObservableObject {
 
     /// Puts the transcript or the note on screen, with what stands under it.
     private func show(_ step: Stage) {
-        put(step)
         phase = step == .note ? .note : .transcript
     }
-
-    /// Swaps `notice` and `warning` for those of the transcript or the note.
-    private func put(_ step: Stage) { notes.put(step) }
 
     func keep() {
         let pb = pasteboard
@@ -443,7 +474,9 @@ final class SessionModel: ObservableObject {
         if let capture { Task { _ = await capture.stop() } }
         capture = nil
         draftRun.stop()
-        liveLines = []; transcript = ""; lineTimes = []; pauses = []; transcriptIsDeidentified = false; note = ""; notes = ScreenNotes(); copied = false; phase = .idle
+        liveLines = []; transcript = ""; lineTimes = []; pauses = []; note = ""; notes = ScreenNotes(); copied = false
+        transcriptIsDeidentified = false; noteIsDeidentified = false; deidentifyWanted = false; deidentifyError = ""
+        phase = .idle
         refreshDeidentify()
     }
 }

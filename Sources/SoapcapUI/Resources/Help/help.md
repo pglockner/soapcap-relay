@@ -27,7 +27,7 @@ Closing the window doesn't quit Soapcap, so a session can't be lost by accident.
 
 The transcript is shown a turn at a time, with the minute of the session in the margin. The ruler down the right goes to any minute. Where the session was paused, the transcript says so and for how long, and the ruler has a mark for it.
 
-**De-identify** replaces names, phone numbers, dates and similar details with tokens such as `[FIRST_NAME_1]`, in the transcript and in the note. With **De-identify by default** on in Settings, as it starts out, this happens as the session stops. With it off, **De-identify** above the transcript does it when chosen, and goes over a note already drafted as well; any note drafted afterwards follows. Speaker labels and times are kept. It is best effort, so read the result before sharing it. If it fails, the text is shown under a red "Not de-identified" banner, and De-identify can be tried again.
+**De-identify** replaces names, phone numbers, dates and similar details with tokens such as `[FIRST_NAME_1]`, in the transcript and in the note. With **De-identify by default** on in Settings, as it starts out, this happens as the session stops. With it off, **De-identify** above the transcript does it when chosen, and goes over a note already drafted as well; any note drafted afterwards follows. Speaker labels and times are kept. It is best effort, so read the result before sharing it. If it fails, a red "Not de-identified" banner stays over the transcript, and over the note, until each is de-identified. **De-identify**, above the transcript or the note, tries again, and does only what is still undone. The banner also shows, with **De-identify by default** on, when the model has gone from the Mac or fails its check: download it again in Settings, or turn the setting off.
 
 **Save transcript…** takes De-identify's place once the transcript is de-identified, and writes it to a text file wherever you choose. It is the only thing Soapcap ever saves, and only when you ask; a transcript that was not de-identified can't be saved.
 
@@ -67,7 +67,7 @@ Open Settings with Cmd-comma.
 - **Language**: the language to transcribe in, this Mac's unless you choose another.
 - **Note**: the model that drafts, and the session type on the note's first line ("53 minutes, telehealth").
 - **Microphone**: **Echo cancellation**, on to start with. While the Mac's own speakers play, it keeps what they play out of your side of the transcript. It isn't used with headphones or other speakers. Plugging headphones in or out mid-session switches it, and a change of the setting counts from the next session.
-- **Gemma 4 E4B**, **Qwen3.5 9B**, **Bonsai** and **De-identification**: each model says how big it is before it downloads. **Remove** deletes a note model again. **De-identify by default** is here too, and **Download again** if the de-identification model fails its check.
+- **Gemma 4 E4B**, **Qwen3.5 9B**, **Bonsai** and **De-identification**: each model says how big it is before it downloads. **Remove** deletes a model again. **De-identify by default** is here too, and **Download again** if the de-identification model fails its check.
 
 ## Privacy
 

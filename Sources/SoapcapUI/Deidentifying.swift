@@ -3,28 +3,66 @@ import SoapcapCore
 import SoapcapDeidentify
 import SoapcapPII
 
+/// Whether de-identifying can be offered now, and if not, whether there is
+/// anything to say about it.
+enum ModelAvailability: Equatable {
+    case ready
+    /// Never set up on this Mac, or removed: nothing to say.
+    case notSetUp
+    /// Set up here once, and can't be used now: why, for the banner.
+    case unusable(String)
+
+    /// Why, or nothing.
+    var trouble: String { if case .unusable(let why) = self { why } else { "" } }
+}
+
 /// What the session needs from de-identifying; `ModelDeidentifying` in the
 /// app, a scripted stand-in in tests.
 @MainActor protocol Deidentifying: AnyObject {
-    /// Whether the model is installed, so de-identifying can be offered.
-    var isReady: Bool { get }
+    /// Looks at the model again, quickly: whether de-identifying can be
+    /// offered, and if not, why.
+    func refresh() -> ModelAvailability
     /// Throws rather than hand back text it could not check.
     func deidentify(_ text: String, kind: LabeledText.Kind) async throws -> Deidentified
 }
 
-/// De-identifies with the on-device model, loaded on first use and kept.
+/// De-identifies with the on-device model, loaded on first use and kept
+/// while it can be used.
 @MainActor final class ModelDeidentifying: Deidentifying {
-    private let detector: any PIIDetector
+    private let makeDetector: () -> any PIIDetector
+    private var detector: any PIIDetector
     /// Told when the model's files fail their check, so Settings and the
     /// checks screen offer to download them again.
     private let setup: ModelSetup
 
-    init(detector: any PIIDetector = OpenMedDetector(), setup: ModelSetup? = nil) {
-        self.detector = detector
+    init(detector: @autoclosure @escaping () -> any PIIDetector = OpenMedDetector(), setup: ModelSetup? = nil) {
+        makeDetector = detector
+        self.detector = detector()
         self.setup = setup ?? .shared
     }
 
-    var isReady: Bool { ModelFiles.isReady() }
+    func refresh() -> ModelAvailability {
+        setup.look()
+        let availability = Self.availability(setup.state, wasInstalled: setup.wasInstalled)
+        // A model removed, gone or faulty isn't kept in memory: the next
+        // one is loaded afresh from the files then in place.
+        if availability != .ready { detector = makeDetector() }
+        return availability
+    }
+
+    /// A model that fails its check says so whenever it is wanted. One that
+    /// is missing says so only if it was installed: otherwise, by default,
+    /// everyone who never downloaded it would be told.
+    static func availability(_ state: ModelSetup.State, wasInstalled: Bool) -> ModelAvailability {
+        switch state {
+        case .ready: .ready
+        case .damaged: .unusable(ModelCheckError.damaged(file: "").localizedDescription)
+        case .missing, .failed:
+            wasInstalled ? .unusable("The de-identification model is no longer on this Mac. In Settings, download it again, or turn off De-identify by default.")
+                : .notSetUp
+        case .working: .notSetUp
+        }
+    }
 
     func deidentify(_ text: String, kind: LabeledText.Kind) async throws -> Deidentified {
         do {
@@ -49,20 +87,54 @@ import SoapcapPII
 
     typealias Download = @Sendable (_ progress: @escaping @Sendable (String, Double) -> Void) async throws -> Void
 
-    static let shared = ModelSetup()
+    static let shared = ModelSetup(defaults: .standard, delete: { try FileManager.default.removeItem(at: ModelFiles.ownDirectory) })
 
     @Published private(set) var state: State
+    /// Whether the model was ever downloaded or found working on this Mac,
+    /// so that its going missing is worth saying. Kept in the settings, so
+    /// Uninstall forgets it.
+    @Published private(set) var wasInstalled: Bool
+    /// False when SOAPCAP_DEIDENTIFY_MODEL names the folder: that model is
+    /// used, but never counted as installed.
+    let ownCopy: Bool
     private let download: Download
     private let verify: @Sendable () throws -> Void
+    private let presence: () -> ModelFiles.Presence
+    private let defaults: UserDefaults
+    private let delete: () throws -> Void
 
-    /// `isReady` is the quick look the state starts from; `verified()` checks
-    /// the files themselves.
+    /// `presence` is the quick look the state starts from; `verified()`
+    /// checks the files themselves. `defaults` holds whether the model was
+    /// installed, and `delete` removes it: the app's own settings and
+    /// folder, or stand-ins in tests and previews, so neither has a default.
     init(download: @escaping Download = { try await ModelInstaller().install(progress: $0) },
          verify: @escaping @Sendable () throws -> Void = { try ModelFiles.verify() },
-         isReady: Bool = ModelFiles.isReady()) {
+         presence: @escaping () -> ModelFiles.Presence = { ModelFiles.presence() },
+         ownCopy: Bool = !ModelFiles.isOverridden, defaults: UserDefaults, delete: @escaping () throws -> Void) {
         self.download = download
         self.verify = verify
-        state = isReady ? .ready : .missing
+        self.presence = presence
+        self.ownCopy = ownCopy
+        self.defaults = defaults
+        self.delete = delete
+        wasInstalled = defaults.object(forKey: SessionSettings.Key.deidentifyModelInstalled) as? Bool ?? false
+        state = Self.state(presence())
+    }
+
+    /// What the files in place say without being checked.
+    private static func state(_ presence: ModelFiles.Presence) -> State {
+        switch presence {
+        case .absent: .missing
+        case .partial: .damaged(nil)
+        case .complete: .ready
+        }
+    }
+
+    /// Remembers that the model was on this Mac and working.
+    private func noteInstalled() {
+        guard ownCopy else { return }
+        defaults.set(true, forKey: SessionSettings.Key.deidentifyModelInstalled)
+        wasInstalled = true
     }
 
     /// Downloads the model, or downloads it again over a damaged one. The
@@ -80,6 +152,7 @@ import SoapcapPII
                     }
                 }
                 state = .ready
+                noteInstalled()
             } catch {
                 state = wasDamaged ? .damaged(error.localizedDescription) : .failed(error.localizedDescription)
             }
@@ -93,8 +166,30 @@ import SoapcapPII
         let found: State = await Task.detached {
             do { try verify(); return .ready } catch ModelCheckError.missing { return .missing } catch { return .damaged(nil) }
         }.value
+        if found == .ready { noteInstalled() }
         settle(found)
         return state
+    }
+
+    /// Deletes the model and forgets that it was installed: removed on
+    /// purpose, it is not missed. Only the app's own copy, never a folder
+    /// SOAPCAP_DEIDENTIFY_MODEL names, and not while it is downloading.
+    func remove() {
+        guard ownCopy else { return }
+        if case .working = state { return }
+        try? delete()
+        defaults.removeObject(forKey: SessionSettings.Key.deidentifyModelInstalled)
+        wasInstalled = false
+        look()
+    }
+
+    /// Looks at the files again without checking them, as a session stops:
+    /// a model whose files have gone since reads missing, or damaged if
+    /// some are left.
+    func look() {
+        let now = Self.state(presence())
+        if case .damaged = state, now == .ready { return }      // there, but it failed its check
+        settle(now)
     }
 
     /// The checks screen's line, from the files as they are now.
@@ -108,7 +203,8 @@ import SoapcapPII
     private func settle(_ found: State) {
         switch (state, found) {
         case (.working, _), (.failed, .missing), (.damaged, .damaged): break
-        default: state = found
+        // Only a change is published: the window looks again at each one.
+        default: if state != found { state = found }
         }
     }
 

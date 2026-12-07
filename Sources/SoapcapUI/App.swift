@@ -35,9 +35,9 @@ public struct SoapcapApp: App {
         WindowGroup("Soapcap", id: SessionMenu.window) {
             ContentView().environmentObject(model)
                 .frame(minWidth: 560, minHeight: 420)
-                .onReceive(ModelSetup.shared.$state) { state in
-                    if state == .ready { Task { @MainActor in model.refreshDeidentify() } }
-                }
+                // Installed, removed or found faulty: De-identify and the
+                // banner follow. After the hop, since this fires before the change.
+                .onReceive(ModelSetup.shared.$state) { _ in Task { @MainActor in model.refreshDeidentify() } }
                 .task { AppDelegate.beforeQuit = { [model] in await model.draftRun.stop().value } }
                 .task { model.setUpIfNeeded() }
         }

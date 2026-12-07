@@ -32,20 +32,12 @@ final class StopwatchTests: XCTestCase {
 final class ScreenNotesTests: XCTestCase {
     func testTheTranscriptAndTheNoteEachKeepTheirOwn() {
         var notes = ScreenNotes()
-        notes.tell("Transcript: 2 details replaced")
-        notes.warning = "Not de-identified."
-        notes.tell("one side only")
-        XCTAssertEqual(notes.notice, "Transcript: 2 details replaced\none side only")
-        notes.put(.note)
-        XCTAssertEqual(notes.notice, "")
-        XCTAssertEqual(notes.warning, "")
-        notes.tell("proofread it")
-        notes.put(.note)                                              // already there: nothing changes
-        XCTAssertEqual(notes.notice, "proofread it")
-        notes.put(.transcript)
-        XCTAssertEqual(notes.notice, "Transcript: 2 details replaced\none side only")
-        XCTAssertEqual(notes.warning, "Not de-identified.")
-        notes.put(.note)
-        XCTAssertEqual(notes.notice, "proofread it")
+        notes.tell("Transcript: 2 details replaced", on: .transcript)
+        notes.tell("one side only", on: .transcript)
+        XCTAssertEqual(notes[.transcript], "Transcript: 2 details replaced\none side only")
+        XCTAssertEqual(notes[.note], "")
+        notes.tell("proofread it", on: .note)
+        XCTAssertEqual(notes[.note], "proofread it")
+        XCTAssertEqual(notes[.transcript], "Transcript: 2 details replaced\none side only")
     }
 }

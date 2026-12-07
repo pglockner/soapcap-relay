@@ -10,7 +10,7 @@ import SwiftUI
         $0.phase = .transcript
         $0.transcript = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
         $0.lineTimes = [2, 9, 21, 24]
-        $0.notice = "Transcript: 2 identifying details replaced (first name, date)"
+        $0.notes[.transcript] = "Transcript: 2 identifying details replaced (first name, date)"
         $0.transcriptIsDeidentified = true
     }
 }
@@ -20,7 +20,7 @@ import SwiftUI
         $0.phase = .transcript
         $0.transcript = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
         $0.lineTimes = [2, 9, 21, 24]
-        $0.notice = "Transcript: 2 identifying details replaced (first name, date)"
+        $0.notes[.transcript] = "Transcript: 2 identifying details replaced (first name, date)"
         $0.transcriptIsDeidentified = true
     }
     .preferredColorScheme(.dark)
@@ -30,7 +30,8 @@ import SwiftUI
     sampleScreen {
         $0.phase = .transcript
         $0.transcript = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
-        $0.warning = "Not de-identified. This transcript still contains names and other identifying details.\nThe model's files could not be read."
+        $0.deidentifyWanted = true
+        $0.deidentifyError = DeidentifyError.lineCountChanged.localizedDescription
     }
 }
 
@@ -38,8 +39,29 @@ import SwiftUI
     sampleScreen {
         $0.phase = .transcript
         $0.transcript = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
-        $0.warning = "Not de-identified. This transcript still contains names and other identifying details.\n"
-            + ModelCheckError.damaged(file: "weights.safetensors").localizedDescription
+        $0.deidentifyWanted = true
+        $0.modelTrouble = ModelCheckError.damaged(file: "weights.safetensors").localizedDescription
+    }
+}
+
+#Preview("Transcript, model gone") {
+    sampleScreen {
+        $0.phase = .transcript
+        $0.transcript = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
+        $0.deidentifyWanted = true
+        $0.modelTrouble = ModelDeidentifying.availability(.missing, wasInstalled: true).trouble
+    }
+}
+
+#Preview("Transcript, only the note not de-identified") {
+    sampleScreen {
+        $0.phase = .transcript
+        $0.transcript = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
+        $0.transcriptIsDeidentified = true
+        $0.notes[.transcript] = "Transcript: 2 identifying details replaced (first name, date)"
+        $0.note = "53 minutes, telehealth\n\nSUBJECTIVE:\nThe client reported sleeping better."
+        $0.deidentifyWanted = true
+        $0.deidentifyError = DeidentifyError.lineCountChanged.localizedDescription
     }
 }
 
@@ -99,7 +121,7 @@ import SwiftUI
 #Preview("Transcript, a short session") {
     sampleScreen {
         longSession($0, minutes: 7, pauses: [SessionPause(at: 40, length: 95)])
-        $0.notice = "Transcript: 2 identifying details replaced (first name, date)"
+        $0.notes[.transcript] = "Transcript: 2 identifying details replaced (first name, date)"
         $0.transcriptIsDeidentified = true
     }
 }

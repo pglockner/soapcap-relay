@@ -68,9 +68,11 @@ let hello = [Segment(speaker: "Therapist", start: 0, end: 1, id: 1, text: "hi Bo
 
 /// Scripted de-identifying: replaces "Bob", and records what kind of text it was given.
 @MainActor final class FakeDeidentifier: Deidentifying {
-    var isReady = true
+    var availability = ModelAvailability.ready
     var error: Error?
     var kinds: [LabeledText.Kind] = []
+
+    func refresh() -> ModelAvailability { availability }
 
     func deidentify(_ text: String, kind: LabeledText.Kind) async throws -> Deidentified {
         kinds.append(kind)

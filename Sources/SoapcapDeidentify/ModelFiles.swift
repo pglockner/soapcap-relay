@@ -24,8 +24,17 @@ public enum ModelFiles {
     /// folder; the files there are checked against the same pins.
     public static var directory: URL {
         if let path = ProcessInfo.processInfo.environment["SOAPCAP_DEIDENTIFY_MODEL"] { return URL(fileURLWithPath: path) }
-        return URL.applicationSupportDirectory.appending(path: "Soapcap/deidentify-model", directoryHint: .isDirectory)
+        return ownDirectory
     }
+
+    /// The app's own folder, whatever SOAPCAP_DEIDENTIFY_MODEL says: the
+    /// only one Remove deletes.
+    public static var ownDirectory: URL {
+        URL.applicationSupportDirectory.appending(path: "Soapcap/deidentify-model", directoryHint: .isDirectory)
+    }
+
+    /// Whether SOAPCAP_DEIDENTIFY_MODEL names the folder, in place of the app's own.
+    public static var isOverridden: Bool { ProcessInfo.processInfo.environment["SOAPCAP_DEIDENTIFY_MODEL"] != nil }
 
     /// OpenMed's PII model as soapcap tested it: the MLX weights from one
     /// repository, the tokenizer from the model they were converted from.
@@ -51,7 +60,15 @@ public enum ModelFiles {
     /// Whether every file is in place: a quick look, for what to offer.
     /// `verify` is what says whether they can be used.
     public static func isReady(in directory: URL = ModelFiles.directory, files: [ModelFile] = pinned) -> Bool {
-        files.allSatisfy { FileManager.default.fileExists(atPath: directory.appending(path: $0.name).path) }
+        presence(in: directory, files: files) == .complete
+    }
+
+    /// How many of the files are in place, without checking them.
+    public enum Presence: Sendable { case absent, partial, complete }
+
+    public static func presence(in directory: URL = ModelFiles.directory, files: [ModelFile] = pinned) -> Presence {
+        let found = files.filter { FileManager.default.fileExists(atPath: directory.appending(path: $0.name).path) }.count
+        return found == 0 ? .absent : found == files.count ? .complete : .partial
     }
 
     /// Checks every file against its pinned checksum. A copy that changed
