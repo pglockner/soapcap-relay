@@ -96,6 +96,23 @@ final class ModelInstallerTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), ["weights.bin"])
     }
 
+    func testTheCheckTellsNoModelFromADamagedOneFromAGoodOne() throws {
+        let files = [try file("weights.bin", "weights"), try file("tokenizer.json", "{}")]
+        let weights = directory.appending(path: "weights.bin"), tokenizer = directory.appending(path: "tokenizer.json")
+        func check() -> ModelCheckError? {
+            do { try ModelFiles.verify(in: directory, files: files); return nil } catch { return error as? ModelCheckError }
+        }
+        XCTAssertEqual(check(), .missing)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data("weights".utf8).write(to: weights)
+        XCTAssertEqual(check(), .damaged(file: "tokenizer.json"))
+        try Data("{}".utf8).write(to: tokenizer)
+        XCTAssertNil(check())
+        // One byte changed, the size the same.
+        try Data("weightz".utf8).write(to: weights)
+        XCTAssertEqual(check(), .damaged(file: "weights.bin"))
+    }
+
     func testThePinnedFilesAreTheSixTheModelNeeds() {
         XCTAssertEqual(ModelFiles.pinned.map(\.name).sorted(),
                        ["config.json", "id2label.json", "special_tokens_map.json", "tokenizer.json", "tokenizer_config.json", "weights.safetensors"])

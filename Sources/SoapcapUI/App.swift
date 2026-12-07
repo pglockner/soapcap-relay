@@ -67,6 +67,6 @@ public struct SoapcapApp: App {
             }
             .labelStyle(.titleAndIcon)
         }
-        Settings { SettingsView(test: model.modelTest, stop: { [model] in await model.draftRun.stop().value }) }
+        Settings { SettingsView(test: model.modelTest, deidentifyTest: model.deidentifyTest, stop: { [model] in await model.draftRun.stop().value }) }
     }
 }

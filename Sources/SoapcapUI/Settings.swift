@@ -83,6 +83,8 @@ struct SettingsView: View {
     @State private var models: [String] = []
     /// Trying the chosen note model on the sample session.
     let test: ModelTest
+    /// Trying the de-identification model on a made-up sentence.
+    let deidentifyTest: DeidentifyTest
     @ObservedObject var setup = ModelSetup.shared
     /// One for each note model, in `NoteModel.all`'s order.
     var downloads = ModelDownload.all
@@ -172,6 +174,7 @@ struct SettingsView: View {
                          : "A transcript keeps its names until you choose De-identify above it, and can't be saved until then.")
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    DeidentifyTestView(test: deidentifyTest)
                 case .working(let file, let fraction):
                     ProgressView(value: fraction) { Text(file.isEmpty ? "Setting up…" : "Getting \(file)…") }
                 case .missing, .failed:
@@ -179,6 +182,12 @@ struct SettingsView: View {
                     Text("Needs OpenMed's PII model, a one-time 130 MB download from huggingface.co. Nothing from a session is sent.")
                         .fixedSize(horizontal: false, vertical: true)
                     Button("Download model") { setup.install() }
+                case .damaged(let why):
+                    if let why { Text(why).foregroundStyle(.caution) }
+                    Text("The model on this Mac failed its check and isn't being used. Downloading it again replaces it: 130 MB from huggingface.co. Nothing from a session is sent.")
+                        .foregroundStyle(.caution)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Download again") { setup.install() }
                 }
             } header: {
                 Text("De-identification")
@@ -203,4 +212,4 @@ struct SettingsView: View {
     }
 }
 
-#Preview("Settings") { SettingsView(test: SessionModel().modelTest) }
+#Preview("Settings") { let m = SessionModel(); SettingsView(test: m.modelTest, deidentifyTest: m.deidentifyTest) }

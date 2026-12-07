@@ -1,4 +1,5 @@
 import SoapcapCore
+import SoapcapDeidentify
 import SwiftUI
 
 // The transcript: de-identified or not, short of memory, and long sessions
@@ -30,6 +31,15 @@ import SwiftUI
         $0.phase = .transcript
         $0.transcript = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
         $0.warning = "Not de-identified. This transcript still contains names and other identifying details.\nThe model's files could not be read."
+    }
+}
+
+#Preview("Transcript, model failed its check") {
+    sampleScreen {
+        $0.phase = .transcript
+        $0.transcript = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
+        $0.warning = "Not de-identified. This transcript still contains names and other identifying details.\n"
+            + ModelCheckError.damaged(file: "weights.safetensors").localizedDescription
     }
 }
 

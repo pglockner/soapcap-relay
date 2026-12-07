@@ -102,8 +102,9 @@ and note model to include.
   that convention skip it.
 - **Downloads only, nothing uploaded.** The note models and the
   de-identification model come from huggingface.co, and each file is
-  checked against a pinned checksum. Those downloads are the only time the
-  app goes online, and nothing from a session is sent.
+  checked against a pinned checksum; the de-identification model's files
+  are checked again before it is loaded. Those downloads are the only time
+  the app goes online, and nothing from a session is sent.
 
 ## Roadmap
 
@@ -183,7 +184,8 @@ The model is kept in
 folder to remove it. The text is read twice and the findings merged: a
 detection pass in short overlapping chunks, and a context pass in long
 ones. When the app is started from a terminal, `SOAPCAP_DEIDENTIFY_MODEL`
-names a different folder.
+names a different folder, whose files must still match the pinned
+checksums.
 
 ### Signing and notarizing
 
@@ -251,9 +253,9 @@ transcription tests skip there along with the opt-in ones below.
 | `SoapcapCoreTests` | Transcript rendering and echo de-duplication (soapcap's cases); memory figures; downloads that stop, carry on and are checked against a checksum |
 | `SoapcapCaptureTests` | Cutting recognizer output into segments; transcribing a clip spoken by `say`; the microphone following a change of input device; the permission rows of the checks screen; a recording that can't start; Core Audio's buffer callback on this Mac's output, playing silence |
 | `SoapcapNoteTests` | The checks and fixes on a draft (soapcap's cases); the drafting sequence, a session with no client heard included; both model backends against stand-ins; which model runs where |
-| `SoapcapDeidentifyTests` | The rules (soapcap's cases); speaker labels left alone; installing the model |
-| `SoapcapPIITests` | The real PII model on the transcripts in `Samples/deidentify`; skipped when the model isn't installed |
-| `SoapcapUITests` | The session flow against scripted stand-ins, with its steps and what asks first; the transcript's minute index and pauses; what Save transcript writes, and when it is offered; starting and stopping the note model; the Test button; model downloads; what Uninstall removes; settings; credits |
+| `SoapcapDeidentifyTests` | The rules (soapcap's cases); speaker labels left alone; installing the model and checking its files |
+| `SoapcapPIITests` | The real PII model on the transcripts in `Samples/deidentify`, skipped when the model isn't installed; a damaged copy refused before it loads |
+| `SoapcapUITests` | The session flow against scripted stand-ins, with its steps and what asks first; the transcript's minute index and pauses; what Save transcript writes, and when it is offered; starting and stopping the note model; the two Test buttons; model downloads; what Uninstall removes; settings; credits |
 
 A whole live session, the permission grants, signing and the window itself
 are not covered. They need a person.
@@ -267,7 +269,7 @@ SOAPCAP_AUDIO_TESTS=1 swift test --filter AudioHardwareTests
 ```
 
 The first drafts the sample session's note with the default model and
-checks that it comes out whole, as the app's Test button does: the baseline
+checks that it comes out whole, as the note model's Test button does: the baseline
 check that a model on this Mac is working. It takes about a minute. Give
 the variable a model's name instead of `1` to try that one. The second
 stops and resumes a real 130 MB download. The third listens through the

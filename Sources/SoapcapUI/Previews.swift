@@ -27,3 +27,9 @@ let previewSampleNote = "9 minutes, telehealth\n\nSUBJECTIVE:\nThe client report
     test.show(state, note: note)
     return test
 }
+
+@MainActor func testedDeidentify(_ state: DeidentifyTest.State) -> DeidentifyTest {
+    let test = SessionModel().deidentifyTest
+    test.show(state)
+    return test
+}

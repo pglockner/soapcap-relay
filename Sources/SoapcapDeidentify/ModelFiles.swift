@@ -20,7 +20,8 @@ public struct ModelFile: Equatable, Sendable {
 
 /// The de-identification model's files on this Mac.
 public enum ModelFiles {
-    /// Where the app keeps them. SOAPCAP_DEIDENTIFY_MODEL overrides.
+    /// Where the app keeps them. SOAPCAP_DEIDENTIFY_MODEL names another
+    /// folder; the files there are checked against the same pins.
     public static var directory: URL {
         if let path = ProcessInfo.processInfo.environment["SOAPCAP_DEIDENTIFY_MODEL"] { return URL(fileURLWithPath: path) }
         return URL.applicationSupportDirectory.appending(path: "Soapcap/deidentify-model", directoryHint: .isDirectory)
@@ -47,9 +48,38 @@ public enum ModelFiles {
         ]
     }()
 
-    /// Whether every file is in place. Checksums are verified when the files
-    /// are installed, not on every launch.
+    /// Whether every file is in place: a quick look, for what to offer.
+    /// `verify` is what says whether they can be used.
     public static func isReady(in directory: URL = ModelFiles.directory, files: [ModelFile] = pinned) -> Bool {
         files.allSatisfy { FileManager.default.fileExists(atPath: directory.appending(path: $0.name).path) }
+    }
+
+    /// Checks every file against its pinned checksum. A copy that changed
+    /// after it was installed can load and still leave names in, so it must
+    /// not be used. Throws `.missing` when none of the files is there, and
+    /// `.damaged` when some are missing or any is not the one tested.
+    public static func verify(in directory: URL = ModelFiles.directory, files: [ModelFile] = pinned) throws {
+        let paths = files.map { directory.appending(path: $0.name) }
+        let present = paths.map { FileManager.default.fileExists(atPath: $0.path) }
+        guard present.contains(true) else { throw ModelCheckError.missing }
+        if let gone = zip(files, present).first(where: { !$0.1 })?.0 { throw ModelCheckError.damaged(file: gone.name) }
+        for (file, path) in zip(files, paths) where (try? ModelInstaller.sha256(of: path)) != file.sha256 {
+            throw ModelCheckError.damaged(file: file.name)
+        }
+    }
+}
+
+/// Why the model's files on this Mac can't be used.
+public enum ModelCheckError: Error, LocalizedError, Equatable {
+    /// None of the files is there.
+    case missing
+    /// A file is missing, can't be read, or isn't the one that was tested.
+    case damaged(file: String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .missing: "The de-identification model isn't on this Mac."
+        case .damaged: "The de-identification model on this Mac failed its check, so it wasn't used. In Settings, choose Download again."
+        }
     }
 }

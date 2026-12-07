@@ -30,7 +30,7 @@ struct ContentView: View {
                 case .note: NoteScreen()
                 case .error(let msg): ErrorScreen(message: msg)
                 case .checks(let checks):
-                    ChecksView(checks: checks, test: m.modelTest, model: chosenModel,
+                    ChecksView(checks: checks, test: m.modelTest, model: chosenModel, deidentifyTest: m.deidentifyTest,
                                perform: { m.perform($0) }, again: { m.diagnose() }, back: { m.back() })
                         // The line about the note model is about the one just chosen.
                         .onChange(of: noteModel) { m.diagnose() }

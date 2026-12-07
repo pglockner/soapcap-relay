@@ -2,7 +2,7 @@ import SoapcapCore
 import SoapcapNote
 import SwiftUI
 
-// The Settings window: model downloads, the model test, and its foot.
+// The Settings window: model downloads, the model tests, and its foot.
 
 /// A download for each note model, on paths where nothing is installed:
 /// the default model on this Mac, and Bonsai in a given state.
@@ -14,22 +14,47 @@ import SwiftUI
     }
 }
 
-#Preview("Settings, Bonsai to download") { SettingsView(test: SessionModel().modelTest, downloads: downloads(bonsai: .missing)) }
+/// The de-identification model in a given state.
+@MainActor private func setup(_ state: ModelSetup.State) -> ModelSetup {
+    let setup = ModelSetup(isReady: true)
+    setup.show(state)
+    return setup
+}
+
+#Preview("Settings, Bonsai to download") { SettingsView(test: SessionModel().modelTest, deidentifyTest: testedDeidentify(.idle), downloads: downloads(bonsai: .missing)) }
 
 #Preview("Settings, Bonsai downloading") {
-    SettingsView(test: SessionModel().modelTest, downloads: downloads(bonsai: .working(FetchProgress(bytes: 2_100_000_000, total: 5_946_648_928, bytesPerSecond: 24_000_000))))
+    SettingsView(test: SessionModel().modelTest, deidentifyTest: testedDeidentify(.idle),
+                 downloads: downloads(bonsai: .working(FetchProgress(bytes: 2_100_000_000, total: 5_946_648_928, bytesPerSecond: 24_000_000))))
 }
 
-#Preview("Settings, Bonsai installed") { SettingsView(test: SessionModel().modelTest, downloads: downloads(bonsai: .ready)) }
+#Preview("Settings, Bonsai installed") { SettingsView(test: SessionModel().modelTest, deidentifyTest: testedDeidentify(.idle), downloads: downloads(bonsai: .ready)) }
 
-#Preview("Settings, model missing") { SettingsView(test: SessionModel().modelTest, setup: ModelSetup(isReady: false)) }
+#Preview("Settings, model missing") { SettingsView(test: SessionModel().modelTest, deidentifyTest: testedDeidentify(.idle), setup: setup(.missing)) }
 
 #Preview("Settings, downloading") {
-    SettingsView(test: SessionModel().modelTest, setup: { let s = ModelSetup(isReady: false); s.show(.working(file: "weights.safetensors", fraction: 0.43)); return s }())
+    SettingsView(test: SessionModel().modelTest, deidentifyTest: testedDeidentify(.idle), setup: setup(.working(file: "weights.safetensors", fraction: 0.43)))
 }
 
-#Preview("Settings, model tested good") { SettingsView(test: testedModel(.good(model: "gemma4-e4b", seconds: 48))) }
+#Preview("Settings, model damaged") { SettingsView(test: SessionModel().modelTest, deidentifyTest: testedDeidentify(.idle), setup: setup(.damaged(nil))) }
 
-#Preview("Settings, model being tested") { SettingsView(test: testedModel(.running("Drafting a SOAP note with Gemma 4 E4B…"), note: nil)) }
+#Preview("Settings, model damaged, downloading again failed") {
+    SettingsView(test: SessionModel().modelTest, deidentifyTest: testedDeidentify(.idle),
+                 setup: setup(.damaged("Couldn't download weights.safetensors: The Internet connection appears to be offline.")))
+}
 
-#Preview("Settings, the end") { SettingsView(test: SessionModel().modelTest).defaultScrollAnchor(.bottom) }
+#Preview("Settings, de-identification tested good") {
+    SettingsView(test: SessionModel().modelTest, deidentifyTest: testedDeidentify(.good), setup: setup(.ready)).defaultScrollAnchor(.bottom)
+}
+
+#Preview("Settings, de-identification tested with a problem") {
+    SettingsView(test: SessionModel().modelTest, deidentifyTest: testedDeidentify(.missedName), setup: setup(.ready)).defaultScrollAnchor(.bottom)
+}
+
+#Preview("Settings, model tested good") { SettingsView(test: testedModel(.good(model: "gemma4-e4b", seconds: 48)), deidentifyTest: testedDeidentify(.idle)) }
+
+#Preview("Settings, model being tested") {
+    SettingsView(test: testedModel(.running("Drafting a SOAP note with Gemma 4 E4B…"), note: nil), deidentifyTest: testedDeidentify(.idle))
+}
+
+#Preview("Settings, the end") { SettingsView(test: SessionModel().modelTest, deidentifyTest: testedDeidentify(.idle)).defaultScrollAnchor(.bottom) }

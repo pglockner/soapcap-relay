@@ -18,6 +18,21 @@ final class OpenMedDetectorTests: XCTestCase {
             XCTFail("expected a throw")
         } catch {}
     }
+
+    /// A damaged copy can load and pass names through, so the files are
+    /// checked first. Runs without the model: these six never load.
+    func testFilesThatFailTheirChecksumAreRefusedBeforeTheModelLoads() async throws {
+        let junk = FileManager.default.temporaryDirectory.appending(path: "junk-model-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: junk, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: junk) }
+        for file in ModelFiles.pinned { try Data("not the model".utf8).write(to: junk.appending(path: file.name)) }
+        do {
+            _ = try await OpenMedDetector(directory: junk).spans(in: "My name is Jordan.")
+            XCTFail("expected a throw")
+        } catch {
+            XCTAssertEqual(error as? ModelCheckError, .damaged(file: "config.json"))
+        }
+    }
 }
 
 /// The samples in Samples/deidentify, which the passes were not chosen on.

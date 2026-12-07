@@ -1,7 +1,8 @@
 // A quick check of de-identifying without the window:
 //   swift run DeidentifyProbe FILE [note]
 // prints FILE with identifying text replaced, and a one-line count on stderr.
-// The model is read from the app's folder; SOAPCAP_DEIDENTIFY_MODEL overrides.
+// The model is read from the app's folder; SOAPCAP_DEIDENTIFY_MODEL names
+// another. Either way its files must match the pinned checksums.
 //   swift run DeidentifyProbe FILE --windows 256/32,480/128
 // tries other passes (chunk size/shared tokens), for comparing them.
 //   swift run DeidentifyProbe --install

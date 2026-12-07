@@ -21,6 +21,7 @@ final class SessionModel: ObservableObject {
     @Published var phase: Phase = .idle {
         didSet {
             modelTest.isBlocked = phase == .recording || phase == .paused
+            deidentifyTest.isBlocked = modelTest.isBlocked
             switch phase {
             case .idle, .recording, .paused: stage = .record
             case .transcript: stage = .transcript
@@ -69,6 +70,8 @@ final class SessionModel: ObservableObject {
     let draftRun: DraftRun
     /// Trying the note model on the sample session, from Settings or the checks screen.
     let modelTest: ModelTest
+    /// Trying the de-identification model on a made-up sentence, from the same places.
+    let deidentifyTest: DeidentifyTest
 
     /// Whether something stands in the way of a session or its note, as of
     /// the last time the checks were gathered: when the app opened, or
@@ -108,6 +111,7 @@ final class SessionModel: ObservableObject {
         draftRun = DraftRun(drafting: drafting ?? ModelDrafting(settings: settings), memory: memory)
         modelTest = ModelTest(run: draftRun, settings: settings)
         self.deidentifying = deidentifying ?? ModelDeidentifying()
+        deidentifyTest = DeidentifyTest(deidentifying: self.deidentifying)
         readMemory = memory
         checkup = Checkup(gather: checks ?? Checkup.everything(settings: settings, memory: memory), fixer: fixer)
         format = settings.format

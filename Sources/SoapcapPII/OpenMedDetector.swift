@@ -48,8 +48,11 @@ public actor OpenMedDetector: PIIDetector {
         }
     }
 
+    /// The model, loaded on first use. Its files are checked first, so a
+    /// copy that changed since it was installed is never loaded.
     private func loaded() throws -> OpenMed {
         if let model { return model }
+        try ModelFiles.verify(in: directory)
         let fresh = try OpenMed(backend: .mlx(modelDirectoryURL: directory), allowNetworkAccess: false)
         model = fresh
         return fresh

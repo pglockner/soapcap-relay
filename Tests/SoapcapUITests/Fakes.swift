@@ -79,6 +79,17 @@ let hello = [Segment(speaker: "Therapist", start: 0, end: 1, id: 1, text: "hi Bo
     }
 }
 
+/// A detector that finds the words it is given, under their labels, or throws.
+struct ScriptedDetector: PIIDetector {
+    var words: [String: String] = [:]
+    var error: (any Error)?
+
+    func spans(in text: String) async throws -> [Span] {
+        if let error { throw error }
+        return words.compactMap { word, label in text.range(of: word).map { Span($0, label) } }
+    }
+}
+
 /// Polls (suspending, so the main run loop and timers keep running).
 @MainActor func waitFor(_ what: String, timeout: TimeInterval = 10,
                         file: StaticString = #filePath, line: UInt = #line,

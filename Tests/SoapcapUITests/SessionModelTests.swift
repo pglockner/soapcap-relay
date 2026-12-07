@@ -472,9 +472,14 @@ final class SessionModelTests: XCTestCase {
     }
 
     func testTheDeidentifyCheckFollowsTheModelFiles() {
-        XCTAssertEqual(ModelSetup.check(isReady: true).status, .ok)
-        XCTAssertEqual(ModelSetup.check(isReady: false).status, .warning)
-        XCTAssertTrue(ModelSetup.check(isReady: false).detail.contains("Settings"))
+        XCTAssertEqual(ModelSetup.check(state: .ready).status, .ok)
+        XCTAssertEqual(ModelSetup.check(state: .missing).status, .warning)
+        XCTAssertTrue(ModelSetup.check(state: .missing).detail.contains("Settings"))
+        // Not set up is optional; damaged is not, so the Ready screen points at it.
+        XCTAssertFalse([ModelSetup.check(state: .missing)].needAttention)
+        let damaged = ModelSetup.check(state: .damaged(nil))
+        XCTAssertTrue([damaged].needAttention)
+        XCTAssertEqual(damaged.fix?.action, .showSettings)
     }
 
     func testStoppingADraftFreesTheModelAndGoesBackToTheTranscript() async {

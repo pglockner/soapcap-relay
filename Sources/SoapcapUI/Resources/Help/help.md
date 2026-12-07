@@ -6,7 +6,7 @@ Soapcap opens on a setup screen the first time. It asks for the two permissions 
 
 Then download a note model in **Settings** (Cmd-comma). Gemma 4 E4B, the default, is 5.0 GB, Qwen3.5 9B 5.7 GB and Bonsai 5.9 GB; a download that stops carries on where it left off. The de-identification model, about 130 MB, is downloaded there too.
 
-**Check**, in the bar at the top, brings the setup screen back at any time, with speech recognition for your language, the note model, the de-identification model and free memory as well. Soapcap looks these over whenever it opens: if a permission or the note model is missing, Check turns into an orange warning sign and the Ready screen offers to show what needs attention.
+**Check**, in the bar at the top, brings the setup screen back at any time, with speech recognition for your language, the note model, the de-identification model and free memory as well. Soapcap looks these over whenever it opens: if a permission or the note model is missing, or the de-identification model fails its check, Check turns into an orange warning sign and the Ready screen offers to show what needs attention.
 
 ## The bar
 
@@ -57,6 +57,7 @@ Gemma 4 E4B, the default, is fast, under two minutes for a long session, and nee
 - On a Mac with too little memory for the chosen model, the transcript notes that drafting may take longer. How much memory other apps are using doesn't matter: measured on a 16 GB Mac, drafts went at their usual pace with other apps holding most of it.
 - A note model also needs room on the Mac's graphics processor, which macOS limits to about three quarters of the Mac's memory. If a model loads beyond that limit, the note says the draft may fail. If it runs out partway through, drafting stops and suggests a lighter model.
 - **Test**, under the model's name in Settings and on the checks screen's Note model line, drafts a note from a made-up session and answers Good when every section came out filled, or Problem with what was wrong. The note can be read either way. It takes as long as drafting a note does, nothing is kept, and it isn't offered while a session is being recorded.
+- **Test de-identification**, under De-identification in Settings and on the checks screen's De-identify line, removes the name from a made-up sentence and answers Good when it is gone, or Problem when it isn't. It takes a moment and nothing is kept. A Problem stops nothing: de-identifying still works, so read its results with extra care.
 
 ## Settings
 
@@ -66,12 +67,12 @@ Open Settings with Cmd-comma.
 - **Language**: the language to transcribe in, this Mac's unless you choose another.
 - **Note**: the model that drafts, and the session type on the note's first line ("53 minutes, telehealth").
 - **Microphone**: **Echo cancellation**, on to start with. While the Mac's own speakers play, it keeps what they play out of your side of the transcript. It isn't used with headphones or other speakers. Plugging headphones in or out mid-session switches it, and a change of the setting counts from the next session.
-- **Gemma 4 E4B**, **Qwen3.5 9B**, **Bonsai** and **De-identification**: each model says how big it is before it downloads. **Remove** deletes a note model again. **De-identify by default** is here too.
+- **Gemma 4 E4B**, **Qwen3.5 9B**, **Bonsai** and **De-identification**: each model says how big it is before it downloads. **Remove** deletes a note model again. **De-identify by default** is here too, and **Download again** if the de-identification model fails its check.
 
 ## Privacy
 
 - Audio is never recorded. The transcript and the note are held in memory and are gone when you start a new session or quit. The only exception is a de-identified transcript you choose to save.
-- The models are downloaded from huggingface.co and checked against a fixed checksum. Nothing from a session is sent anywhere.
+- The models are downloaded from huggingface.co and checked against a fixed checksum. The de-identification model is checked again before it is used, and isn't used if it fails. Nothing from a session is sent anywhere.
 - A copied note is marked as concealed, so clipboard managers that honour that skip it.
 
 ## When something goes wrong
@@ -81,6 +82,7 @@ Open Settings with Cmd-comma.
 - If Soapcap says it can't find a working microphone, connect one, such as a headset or AirPods, and start again. A Mac mini or Mac Studio has none built in.
 - If your transcripts show problems, such as your words missing or cut short, try turning off **Echo cancellation** in Settings.
 - If a note comes out with a section missing, **Regenerate**, or try the other model.
+- If the de-identification model fails its check, its files have changed since it was downloaded, and it isn't used until **Download again** in Settings replaces it.
 - **Help › Report a Problem** shows where to write, with this copy's version and Mac to include. **Open in Mail** starts the email with both filled in; if your mail is in a browser, copy them into a new message. Please describe what happened, but don't include anything from a session.
 
 ## Updating to a new version
