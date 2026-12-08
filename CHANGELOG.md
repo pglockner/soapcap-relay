@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.15 (2026-11-05 – 2026-12-07)
+
+- Changed the de-identification model to be checked against its checksum before each use, not only when it is downloaded, and never used if it fails: Check turns into an orange warning sign, and Download again in Settings replaces it
+- Fixed the "Not de-identified" banner going missing over a note drafted after de-identifying failed, over a note whose own de-identifying failed, and when De-identify by default was on and the model had gone from the Mac. The banner now stays over the transcript and over the note until each is de-identified, De-identify above either one tries again, and the banner also says when the model is still downloading
+- Fixed a change to De-identify by default going unheeded by the session on screen while its transcript hadn't been de-identified: turning it on now puts up the "Not de-identified" banner, though nothing is de-identified until you choose De-identify, and turning it off takes down a banner the setting put up
+- Added an orange line under a de-identified transcript of 150 words or more in which no names were found, saying that any name in the session is still there; a saved transcript says so too
+- Fixed de-identifying leaving a name in when it was said twice in a row and the model took the first for a username ("It's Mary. Mary." kept the second Mary)
+- Added Echo cancellation, a Settings switch that is on to start with: while the Mac's own speakers play the call, it keeps what they play out of your side of the transcript. It isn't used with headphones or other speakers; if your transcripts show problems, such as your words missing or cut short, try turning it off
+- Added Test de-identification, in Settings and on the checks screen's De-identify line: it removes the name from a made-up sentence and answers Good, or Problem when the name is still there
+- Added Remove for the de-identification model in Settings, as the note models have
+
 ## 0.14 (2026-10-27 – 2026-11-05)
 
 - Changed the default note model to Gemma 4 E4B and added Qwen3.5 9B as another choice beside Bonsai. Each is a download from Settings, checked against a fixed checksum, and runs inside the app
