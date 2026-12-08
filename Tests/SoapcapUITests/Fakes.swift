@@ -73,11 +73,21 @@ let hello = [Segment(speaker: "Therapist", start: 0, end: 1, id: 1, text: "hi Bo
     var kinds: [LabeledText.Kind] = []
     /// What it says it found; "Bob" is replaced either way.
     var namesFound = true
+    /// While set, each call waits here until `release()`.
+    var holds = false
+    private(set) var held: CheckedContinuation<Void, Never>?
 
     func refresh() -> ModelAvailability { availability }
 
+    func release() {
+        holds = false
+        held?.resume()
+        held = nil
+    }
+
     func deidentify(_ text: String, kind: LabeledText.Kind) async throws -> Deidentified {
         kinds.append(kind)
+        if holds { await withCheckedContinuation { held = $0 } }
         if let error { throw error }
         return Deidentified(text: text.replacingOccurrences(of: "Bob", with: "[FIRST_NAME_1]"), summary: "1 identifying detail replaced (first name)",
                             namesFound: namesFound)

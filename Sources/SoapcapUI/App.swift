@@ -38,6 +38,14 @@ public struct SoapcapApp: App {
                 // Installed, removed or found faulty: De-identify and the
                 // banner follow. After the hop, since this fires before the change.
                 .onReceive(ModelSetup.shared.$state) { _ in Task { @MainActor in model.refreshDeidentify() } }
+                // De-identify by default turned on or off: the session on
+                // screen follows. Any setting's change is told; the model
+                // looks for that one. Looked at again as the window comes
+                // back, in case it was turned while the window was closed.
+                .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
+                    Task { @MainActor in model.deidentifySettingChanged() }
+                }
+                .onAppear { model.deidentifySettingChanged() }
                 .task { AppDelegate.beforeQuit = { [model] in await model.draftRun.stop().value } }
                 .task { model.setUpIfNeeded() }
         }

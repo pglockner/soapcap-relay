@@ -181,6 +181,8 @@ struct SettingsView: View {
                     DeidentifyTestView(test: deidentifyTest)
                 case .working(let file, let fraction):
                     ProgressView(value: fraction) { Text(file.isEmpty ? "Setting up…" : "Getting \(file)…") }
+                    // A session stopped meanwhile warns while this is on.
+                    if setup.wasInstalled { deidentifyByDefault(modelReady: false) }
                 case .missing, .failed:
                     if case .failed(let why) = setup.state { Text(why).foregroundStyle(.caution) }
                     Text("Needs OpenMed's PII model, a one-time 130 MB download from huggingface.co. Nothing from a session is sent.")
