@@ -43,8 +43,8 @@ enum Beta {
     /// Help shows the same points.
     static let points: [(symbol: String, text: String)] = [
         ("hammer", "This is pre-release software, for testing. Expect rough edges, and use Help › Report a Problem when something goes wrong."),
-        ("doc.text.magnifyingglass", "Read every note before you use it. A language model drafts it, and it can leave out what was said or add what wasn't. What goes in the record is your responsibility."),
-        ("lock", "Sessions stay on this Mac. Nothing from a session is sent anywhere, and nothing is saved unless you ask."),
+        ("doc.text.magnifyingglass", "Read each transcript before you hand it off. De-identifying is best effort and can miss a name or a detail. What goes in the record is your responsibility."),
+        ("lock", "Nothing from a session leaves this Mac until you hand it off, and nothing is saved unless you ask."),
     ]
 }
 
@@ -104,6 +104,6 @@ struct BetaBadge: View {
             .foregroundStyle(.caution)
             .padding(.horizontal, 5).padding(.vertical, 1)
             .overlay(Capsule().strokeBorder(.orange.opacity(0.6)))
-            .help("Pre-release software: read every note before you use it")
+            .help("Pre-release software: read each transcript before you hand it off")
     }
 }

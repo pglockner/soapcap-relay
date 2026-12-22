@@ -1,7 +1,6 @@
 import SoapcapCapture
 import SoapcapCore
 import SoapcapDeidentify
-import SoapcapNote
 import XCTest
 @testable import SoapcapUI
 
@@ -9,11 +8,10 @@ import XCTest
 final class SessionModelTests: XCTestCase {
     private var dir: URL!
     private var defaults: UserDefaults!
-    /// Where Keep puts the note in these tests. Never the real clipboard:
+    /// Where the model copies to in these tests. Never the real clipboard:
     /// that is in use by whoever is at the Mac while the tests run.
     private var scratch: NSPasteboard!
     private var settings: SessionSettings!
-    private var drafter: FakeDrafter!
     private var deidentifier: FakeDeidentifier!
 
     override func setUp() async throws {
@@ -26,7 +24,6 @@ final class SessionModelTests: XCTestCase {
         // De-identifying as a session stops has tests of its own; elsewhere
         // it waits to be chosen.
         settings.deidentify = false
-        drafter = FakeDrafter()
         deidentifier = FakeDeidentifier()
     }
 
@@ -39,7 +36,7 @@ final class SessionModelTests: XCTestCase {
     /// write down what they find about the de-identification model.
     private func recording(_ capture: FakeCapture, now: @escaping () -> Date = Date.init,
                            deidentifying: Deidentifying? = nil) async -> SessionModel {
-        let m = SessionModel(pasteboard: scratch, makeCapture: { capture }, now: now, settings: settings, drafting: drafter,
+        let m = SessionModel(pasteboard: scratch, makeCapture: { capture }, now: now, settings: settings,
                              deidentifying: deidentifying ?? deidentifier, checks: { [] })
         m.start()
         await waitFor("recording") { m.phase == .recording }
@@ -56,7 +53,7 @@ final class SessionModelTests: XCTestCase {
 
     func testDeidentifyIsOfferedOnceTheModelIsInstalled() {
         deidentifier.availability = .notSetUp
-        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, drafting: drafter, deidentifying: deidentifier)
+        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, deidentifying: deidentifier)
         XCTAssertFalse(m.canDeidentify)
         deidentifier.availability = .ready
         m.refreshDeidentify()
@@ -64,7 +61,7 @@ final class SessionModelTests: XCTestCase {
     }
 
     func testAnInProgressLineIsReplacedUntilItIsFinal() {
-        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, drafting: drafter, deidentifying: deidentifier)
+        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, deidentifying: deidentifier)
         m.heard(LiveLine(speaker: "Client", text: "I", isFinal: false))
         m.heard(LiveLine(speaker: "Therapist", text: "mm", isFinal: false))
         m.heard(LiveLine(speaker: "Client", text: "I slept", isFinal: false))
@@ -74,7 +71,7 @@ final class SessionModelTests: XCTestCase {
     }
 
     func testTheLiveStripKeepsOnlyTheLastLines() {
-        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, drafting: drafter, deidentifying: deidentifier)
+        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, deidentifying: deidentifier)
         for i in 1...40 { m.heard(LiveLine(speaker: "Client", text: "line \(i)", isFinal: true)) }
         XCTAssertEqual(m.liveLines.count, SessionModel.liveLimit)
         XCTAssertEqual(m.liveLines.last?.text, "line 40")
@@ -158,26 +155,22 @@ final class SessionModelTests: XCTestCase {
         m.stop()
         await waitFor("transcript") { m.phase == .transcript }
         XCTAssertEqual(m.stage, .transcript)
-        XCTAssertFalse(m.canGo(to: .note))          // nothing is drafted yet
+        XCTAssertFalse(m.canGo(to: .handoff))       // not from the bar
         await deidentifying(m)
         XCTAssertEqual(m.stage, .transcript)
         XCTAssertEqual(m.notice, "Transcript: 1 identifying detail replaced (first name)")
-        m.draft()
-        await waitFor("note") { m.phase == .note }
-        XCTAssertEqual(m.stage, .note)
-        XCTAssertEqual(m.notice, "Note: 1 identifying detail replaced (first name)")
 
-        m.go(to: .transcript)
-        XCTAssertEqual(m.phase, .transcript)
+        // The checks, opened from the transcript, come back to it.
+        let transcript = m.transcript
+        m.diagnose()
+        await waitFor("checks") { if case .checks = m.phase { true } else { false } }
         XCTAssertEqual(m.stage, .transcript)
-        XCTAssertEqual(m.notice, "Transcript: 1 identifying detail replaced (first name)")
-        XCTAssertFalse(m.note.isEmpty)              // the note is kept meanwhile
-        m.go(to: .note)
-        XCTAssertEqual(m.phase, .note)
-        XCTAssertEqual(m.notice, "Note: 1 identifying detail replaced (first name)")
-        m.go(to: .record)                           // a session can't be gone back into
-        XCTAssertEqual(m.phase, .note)
+        m.back()
+        XCTAssertEqual(m.phase, .transcript)
+        XCTAssertEqual(m.transcript, transcript)
 
+        m.go(to: .record)                           // a session can't be gone back into
+        XCTAssertEqual(m.phase, .transcript)
         m.newSession()
         XCTAssertEqual(m.stage, .record)
         XCTAssertEqual(m.notice, "")
@@ -189,67 +182,8 @@ final class SessionModelTests: XCTestCase {
         m.stop()
         await waitFor("transcript") { m.phase == .transcript }
         XCTAssertTrue(m.hasUnkeptWork)              // leaving now would lose the transcript
-        XCTAssertFalse(m.hasUnkeptNote)
-        m.draft()
-        await waitFor("note") { m.phase == .note }
-        XCTAssertTrue(m.hasUnkeptNote)
-        XCTAssertEqual(m.draftedFormat, "soap")
-
-        // Back at the transcript, drafting again would replace it; and the
-        // note is still a SOAP note whatever the picker is moved to.
-        m.go(to: .transcript)
-        m.format = "dap"
-        XCTAssertTrue(m.hasUnkeptNote)
-        XCTAssertEqual(m.draftedFormat, "soap")
-
-        m.go(to: .note)
-        m.keep()
-        XCTAssertEqual(scratch.string(forType: .string), m.note)        // Keep copies the note, whole
-        XCTAssertTrue(m.copied)
-        XCTAssertFalse(m.hasUnkeptNote)
-        XCTAssertFalse(m.hasUnkeptWork)             // it is on the clipboard
-
-        m.draft()                                   // a new draft is unkept again
-        await waitFor("the second note") { m.phase == .note }
-        XCTAssertTrue(m.hasUnkeptNote)
-        XCTAssertEqual(m.draftedFormat, "dap")
-    }
-
-    func testADraftsStepsAreWordedForTheScreen() {
-        XCTAssertEqual(DraftSteps.done("Loading Gemma 4 E4B…"), "Loading Gemma 4 E4B")
-        XCTAssertEqual(DraftSteps.done("Stopping"), "Stopping")
-        XCTAssertEqual(DraftSteps.written(7), "a few words so far")
-        XCTAssertEqual(DraftSteps.written(412), "about 310 words so far")
-        XCTAssertEqual(MemoryCharts.swapText(MemoryStatus(totalBytes: 16 << 30, freePercent: 50)), "none")
-        XCTAssertEqual(MemoryCharts.swapText(MemoryStatus(totalBytes: 16 << 30, freePercent: 6, swapUsedBytes: 2254 << 20, swapTotalBytes: 5 << 30)), "2.2 GB")
-        XCTAssertEqual(MemoryCharts.tint(74), .green)
-        XCTAssertEqual(MemoryCharts.tint(75), .yellow)
-        XCTAssertEqual(MemoryCharts.tint(90), .red)
-        XCTAssertEqual(MemoryCharts.swapTint(1), .green)
-        XCTAssertEqual(MemoryCharts.swapTint(MemoryStatus.heavySwapGB / 2), .yellow)
-        XCTAssertEqual(MemoryCharts.swapTint(MemoryStatus.heavySwapGB), .red)
-    }
-
-    func testADraftThatFailsDoesNotCostTheTranscript() async {
-        let m = await recording(FakeCapture(hello))
-        m.stop()
-        await waitFor("transcript") { m.phase == .transcript }
-        await deidentifying(m)
-        let transcript = m.transcript
-        drafter.error = NoteError.notReady("The note engine is missing.")
-        m.draft()
-        await waitFor("the failure") { if case .error = m.phase { true } else { false } }
-        m.back()
-        XCTAssertEqual(m.phase, .transcript)
-        XCTAssertEqual(m.transcript, transcript)
-        XCTAssertEqual(m.notice, "Transcript: 1 identifying detail replaced (first name)")
-
-        // The checks, opened from the transcript, come back to it too.
-        m.diagnose()
-        await waitFor("checks") { if case .checks = m.phase { true } else { false } }
-        m.back()
-        XCTAssertEqual(m.phase, .transcript)
-        XCTAssertEqual(m.transcript, transcript)
+        m.newSession()
+        XCTAssertFalse(m.hasUnkeptWork)
     }
 
     func testDeidentifyRunsOnTheTranscriptAndThenTheNote() async {
@@ -274,11 +208,7 @@ final class SessionModelTests: XCTestCase {
             Client: hello
 
             """)
-        m.draft()
-        await waitFor("note") { m.phase == .note }
-        XCTAssertEqual(m.note, "SUBJECTIVE:\nformat soap\nNote about [FIRST_NAME_1]")
-        XCTAssertEqual(m.notice, "Note: 1 identifying detail replaced (first name)")
-        XCTAssertEqual(deidentifier.kinds, [.transcript, .note])
+        XCTAssertEqual(deidentifier.kinds, [.transcript])
         XCTAssertEqual(m.warning, "")
     }
 
@@ -298,66 +228,8 @@ final class SessionModelTests: XCTestCase {
         await deidentifying(m)
         XCTAssertEqual(m.warning, "")
         XCTAssertTrue(m.transcriptIsDeidentified)
-        m.draft()
-        await waitFor("note") { m.phase == .note }
-        XCTAssertEqual(m.warning, "")
-        XCTAssertTrue(m.note.contains("[FIRST_NAME_1]"))
-        deidentifier.error = DeidentifyError.lineCountChanged
-        m.draft()
-        await waitFor("note warning") { m.phase == .note && !m.warning.isEmpty }
-        XCTAssertTrue(m.warning.hasPrefix("Not de-identified. This note still contains"), m.warning)
-        XCTAssertTrue(m.note.contains("Bob"))
         m.newSession()
         XCTAssertEqual(m.warning, "")
-    }
-
-    func testAFailureAtStopWarnsOnTheNoteDraftedAfterwards() async {
-        settings.deidentify = true
-        deidentifier.error = DeidentifyError.lineCountChanged
-        let m = await recording(FakeCapture(hello))
-        m.stop()
-        await waitFor("the transcript, not de-identified") { m.phase == .transcript && !m.warning.isEmpty }
-        m.draft()
-        await waitFor("note") { m.phase == .note }
-        XCTAssertTrue(m.note.contains("Bob"))
-        XCTAssertTrue(m.warning.hasPrefix("Not de-identified. This note still contains"), m.warning)
-        XCTAssertTrue(m.warning.hasSuffix(DeidentifyError.lineCountChanged.localizedDescription), m.warning)
-        m.keep()                                    // never blocked
-        XCTAssertEqual(scratch.string(forType: .string), m.note)
-        m.go(to: .transcript)
-        XCTAssertTrue(m.warning.hasPrefix("Not de-identified. This transcript still contains"), m.warning)
-        m.go(to: .note)
-        XCTAssertFalse(m.warning.isEmpty)
-    }
-
-    func testWhenOnlyTheNoteFailsItIsTriedAgainOnItsOwnFromTheNote() async {
-        settings.deidentify = true
-        let m = await recording(FakeCapture(hello))
-        m.stop()
-        await waitFor("the transcript, de-identified") { m.phase == .transcript && m.transcriptIsDeidentified }
-        deidentifier.error = DeidentifyError.lineCountChanged
-        m.draft()
-        await waitFor("note") { m.phase == .note }
-        XCTAssertTrue(m.warning.hasPrefix("Not de-identified. This note still contains"), m.warning)
-        // The transcript is clean, so it can be saved, and says nothing of
-        // the note: only the note's own screen does.
-        m.go(to: .transcript)
-        XCTAssertEqual(m.warning, "")
-        XCTAssertTrue(m.transcriptIsDeidentified)
-        XCTAssertEqual(m.notice, "Transcript: 1 identifying detail replaced (first name)")
-        m.go(to: .note)
-        XCTAssertTrue(m.warning.hasPrefix("Not de-identified. This note still contains"), m.warning)
-
-        deidentifier.error = nil
-        m.deidentify()
-        XCTAssertEqual(m.phase, .working("De-identifying the note…"))
-        await waitFor("back at the note") { m.phase == .note }
-        XCTAssertEqual(deidentifier.kinds, [.transcript, .note, .note])
-        XCTAssertEqual(m.warning, "")
-        XCTAssertEqual(m.note, "SUBJECTIVE:\nformat soap\nNote about [FIRST_NAME_1]")
-        XCTAssertEqual(m.notice, "Note: 1 identifying detail replaced (first name)")
-        m.go(to: .transcript)
-        XCTAssertEqual(m.notice, "Transcript: 1 identifying detail replaced (first name)")
     }
 
     func testWithoutDeidentifyNothingIsRedacted() async {
@@ -365,10 +237,7 @@ final class SessionModelTests: XCTestCase {
         m.stop()
         await waitFor("transcript") { m.phase == .transcript }
         XCTAssertFalse(m.transcriptIsDeidentified)
-        m.draft()
-        await waitFor("note") { m.phase == .note }
         XCTAssertTrue(m.transcript.contains("Bob"))
-        XCTAssertTrue(m.note.contains("Bob"))
         XCTAssertEqual(deidentifier.kinds, [])
     }
 
@@ -379,9 +248,7 @@ final class SessionModelTests: XCTestCase {
         m.stop()
         await waitFor("the transcript, de-identified") { m.phase == .transcript && m.transcriptIsDeidentified }
         XCTAssertEqual(m.transcript, "Therapist: hi [FIRST_NAME_1]\nClient: hello")
-        m.draft()
-        await waitFor("note") { m.phase == .note }
-        XCTAssertEqual(deidentifier.kinds, [.transcript, .note])
+        XCTAssertEqual(deidentifier.kinds, [.transcript])
     }
 
     func testWithoutTheModelNothingIsDeidentifiedByDefault() async {
@@ -392,10 +259,7 @@ final class SessionModelTests: XCTestCase {
         await waitFor("transcript") { m.phase == .transcript }
         XCTAssertFalse(m.transcriptIsDeidentified)
         XCTAssertEqual(deidentifier.kinds, [])
-        // Never installed: nothing to warn about, on either screen.
-        XCTAssertEqual(m.warning, "")
-        m.draft()
-        await waitFor("note") { m.phase == .note }
+        // Never installed: nothing to warn about.
         XCTAssertEqual(m.warning, "")
     }
 
@@ -472,19 +336,15 @@ final class SessionModelTests: XCTestCase {
             Not de-identified. This transcript still contains names and other identifying details.
             The de-identification model is no longer on this Mac. In Settings, download it again, or turn off De-identify by default.
             """)
-        m.draft()
-        await waitFor("note") { m.phase == .note }
-        XCTAssertTrue(m.warning.hasPrefix("Not de-identified. This note still contains"), m.warning)
 
         // Downloaded again, the reason goes, and De-identify clears the banner.
         files.presence = .complete
         setup.install()
         await waitFor("the model") { setup.state == .ready }
         m.refreshDeidentify()                       // as the window does when the model's state changes
-        XCTAssertEqual(m.warning, "Not de-identified. This note still contains names and other identifying details.")
+        XCTAssertEqual(m.warning, "Not de-identified. This transcript still contains names and other identifying details.")
         m.deidentify()
-        await waitFor("back at the note") { m.phase == .note && m.warning.isEmpty }
-        m.go(to: .transcript)
+        await waitFor("the transcript, de-identified") { m.phase == .transcript && m.warning.isEmpty }
         XCTAssertEqual(m.warning, "")
         XCTAssertTrue(m.transcriptIsDeidentified)
     }
@@ -620,21 +480,6 @@ final class SessionModelTests: XCTestCase {
         XCTAssertTrue(m.warning.hasPrefix(notDeidentified), m.warning)
     }
 
-    func testAModelRemovedWhileDeidentifyingLeavesTheNoteWarned() async {
-        settings.deidentify = true
-        deidentifier.holds = true
-        let running = await recording(FakeCapture(hello))
-        running.stop()
-        await waitFor("de-identifying") { deidentifier.held != nil }
-        deidentifier.availability = .notSetUp       // removed in Settings meanwhile
-        running.refreshDeidentify()
-        deidentifier.release()
-        await waitFor("the transcript, de-identified") { running.phase == .transcript && running.transcriptIsDeidentified }
-        running.draft()
-        await waitFor("note") { running.phase == .note }
-        XCTAssertTrue(running.warning.hasPrefix("Not de-identified. This note still contains"), running.warning)
-    }
-
     // MARK: De-identify by default, changed mid-session
 
     /// Stopped, and back at the transcript with whatever was done as it stopped.
@@ -722,18 +567,6 @@ final class SessionModelTests: XCTestCase {
         turnDeidentify(true, chosen)
         turnDeidentify(false, chosen)
         XCTAssertTrue(chosen.warning.hasPrefix(notDeidentified), chosen.warning)
-
-        // The transcript de-identified as it stopped, and the note not: that
-        // note may hold names.
-        settings.deidentify = true
-        deidentifier.error = nil
-        let noteOnly = await recording(FakeCapture(hello))
-        await stopped(noteOnly)
-        deidentifier.error = DeidentifyError.lineCountChanged
-        noteOnly.draft()
-        await waitFor("note") { noteOnly.phase == .note }
-        turnDeidentify(false, noteOnly)
-        XCTAssertTrue(noteOnly.warning.hasPrefix("Not de-identified. This note still contains"), noteOnly.warning)
     }
 
     func testAChangeWhileDeidentifyingIsTakenOnAfterIt() async {
@@ -751,7 +584,7 @@ final class SessionModelTests: XCTestCase {
         XCTAssertEqual(failed.warning, "")
         XCTAssertTrue(failed.canDeidentify)
 
-        // Done: the note drafted from it still warns if it fails.
+        // Done: nothing is left to warn about.
         settings.deidentify = true
         deidentifier.holds = true
         deidentifier.error = nil
@@ -761,10 +594,7 @@ final class SessionModelTests: XCTestCase {
         turnDeidentify(false, done)
         deidentifier.release()
         await waitFor("the transcript, de-identified") { done.phase == .transcript && done.transcriptIsDeidentified }
-        deidentifier.error = DeidentifyError.lineCountChanged
-        done.draft()
-        await waitFor("note") { done.phase == .note }
-        XCTAssertTrue(done.warning.hasPrefix("Not de-identified. This note still contains"), done.warning)
+        XCTAssertEqual(done.warning, "")
     }
 
     /// A session of `count` words, speaker labels aside, with one date in it.
@@ -810,43 +640,6 @@ final class SessionModelTests: XCTestCase {
         XCTAssertFalse(m.notice.contains("No names"), m.notice)
     }
 
-    func testWithTheNoteNotDeidentifiedEachScreenSaysOnlyItsOwn() async {
-        settings.deidentify = true
-        deidentifier.namesFound = false
-        let m = await recording(spoken(150))
-        m.stop()
-        await waitFor("the transcript, de-identified") { m.phase == .transcript && m.transcriptIsDeidentified }
-        deidentifier.error = DeidentifyError.lineCountChanged
-        m.draft()
-        await waitFor("note") { m.phase == .note }
-        XCTAssertFalse(m.notice.contains("No names"), m.notice)      // the transcript's alone
-        XCTAssertFalse(m.warning.isEmpty)
-        m.go(to: .transcript)
-        XCTAssertEqual(m.notice, "Transcript: 1 identifying detail replaced (first name)\n" + noNames)
-        m.newSession()
-        XCTAssertFalse(m.noNamesFound)
-    }
-
-    func testDeidentifyingAfterTheNoteIsDraftedGoesOverTheNoteToo() async {
-        let m = await recording(FakeCapture(hello))
-        m.stop()
-        await waitFor("transcript") { m.phase == .transcript }
-        m.draft()
-        await waitFor("note") { m.phase == .note }
-        m.keep()
-        m.go(to: .transcript)
-        await deidentifying(m)
-        XCTAssertEqual(m.transcript, "Therapist: hi [FIRST_NAME_1]\nClient: hello")
-        XCTAssertEqual(m.note, "SUBJECTIVE:\nformat soap\nNote about [FIRST_NAME_1]")
-        XCTAssertEqual(deidentifier.kinds, [.transcript, .note])
-        // What was kept still has the name in it, so this note is not kept.
-        XCTAssertFalse(m.copied)
-        // Each says what was done to it under itself.
-        XCTAssertEqual(m.notice, "Transcript: 1 identifying detail replaced (first name)")
-        m.go(to: .note)
-        XCTAssertEqual(m.notice, "Note: 1 identifying detail replaced (first name)")
-    }
-
     func testANewSessionForgetsThatTheLastTranscriptCouldBeSaved() async {
         let m = await recording(FakeCapture(hello))
         m.stop()
@@ -865,7 +658,7 @@ final class SessionModelTests: XCTestCase {
     }
 
     func testACaptureThatCannotStartShowsWhy() async {
-        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture(startError: CaptureError.microphoneDenied) }, settings: settings, drafting: drafter, deidentifying: deidentifier)
+        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture(startError: CaptureError.microphoneDenied) }, settings: settings, deidentifying: deidentifier)
         m.start()
         await waitFor("error") { if case .error = m.phase { true } else { false } }
         guard case .error(let message) = m.phase else { return }
@@ -890,7 +683,7 @@ final class SessionModelTests: XCTestCase {
 
     func testCheckPermissionsShowsTheGatheredChecks() async {
         let found = [Check("Microphone", .ok, "fine"), Check("Call audio", .failed, "off")]
-        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, drafting: drafter, deidentifying: deidentifier, checks: { found })
+        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, deidentifying: deidentifier, checks: { found })
         m.diagnose()
         await waitFor("checks") { m.phase == .checks(found) }
         m.newSession()
@@ -899,24 +692,24 @@ final class SessionModelTests: XCTestCase {
 
     func testALaunchWithoutPermissionsStartsOnTheSetupScreen() async {
         let needed = [Check("Microphone", .warning, "ask")]
-        let first = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, drafting: drafter, deidentifying: deidentifier,
+        let first = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, deidentifying: deidentifier,
                                  checks: { needed })
         first.setUpIfNeeded()
         await waitFor("setup") { first.phase == .checks(needed) }
         XCTAssertTrue(first.needsAttention)
 
-        // With both permissions given, a missing note model doesn't take
+        // With both permissions given, a failed check of another kind doesn't take
         // the screen: the Ready screen points at it.
         let given = [Check("Microphone", .ok, "fine"), Check("Call audio", .ok, "fine")]
-        let later = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, drafting: drafter, deidentifying: deidentifier,
-                                 checks: { given + [Check("Note model", .failed, "not on this Mac")] })
+        let later = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, deidentifying: deidentifier,
+                                 checks: { given + [Check("Speech recognition", .failed, "not on this Mac")] })
         later.setUpIfNeeded()
         await waitFor("looked over") { later.needsAttention }
         XCTAssertEqual(later.phase, .idle)
 
         // A warning alone is nothing to stop for.
-        let fine = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, drafting: drafter, deidentifying: deidentifier,
-                                checks: { given + [Check("De-identify", .warning, "optional"), Check("Memory", .warning, "short just now")] })
+        let fine = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, deidentifying: deidentifier,
+                                checks: { given + [Check("De-identify", .warning, "optional"), Check("Microphone input", .warning, "none connected")] })
         fine.setUpIfNeeded()
         try? await Task.sleep(nanoseconds: 200_000_000)
         XCTAssertEqual(fine.phase, .idle)
@@ -925,7 +718,7 @@ final class SessionModelTests: XCTestCase {
 
     func testWhatNeedsAttentionFollowsTheLastCheck() async {
         var found = [Check("Microphone", .ok, "fine"), Check("Call audio", .failed, "off")]
-        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, drafting: drafter, deidentifying: deidentifier,
+        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, deidentifying: deidentifier,
                              checks: { found })
         XCTAssertFalse(m.needsAttention)
         m.diagnose()
@@ -946,7 +739,7 @@ final class SessionModelTests: XCTestCase {
         fixer.askForMicrophone = { seen.did.append("ask microphone") }
         fixer.askForCallAudio = { seen.did.append("ask call audio") }
         let after = [Check("Microphone", .ok, "granted")]
-        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, drafting: drafter, deidentifying: deidentifier,
+        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, deidentifying: deidentifier,
                              fixer: fixer, checks: { after })
         m.perform(.askForMicrophone)
         await waitFor("checked again") { m.phase == .checks(after) }     // the answer shows without another click
@@ -966,45 +759,6 @@ final class SessionModelTests: XCTestCase {
         let damaged = ModelSetup.check(state: .damaged(nil))
         XCTAssertTrue([damaged].needAttention)
         XCTAssertEqual(damaged.fix?.action, .showSettings)
-    }
-
-    func testStoppingADraftFreesTheModelAndGoesBackToTheTranscript() async {
-        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture(hello) }, settings: settings, drafting: drafter, deidentifying: deidentifier)
-        m.start()
-        await waitFor("recording") { m.phase == .recording }
-        m.stop()
-        await waitFor("transcript") { m.phase == .transcript }
-        drafter.releaseDelay = 300_000_000
-        m.draft()
-        await waitFor("drafting") { m.draftRun.isRunning }
-        m.stopDraft()
-        XCTAssertEqual(m.phase, .working("Stopping…"))       // not the transcript until the model has gone
-        XCTAssertFalse(m.draftRun.isRunning)
-        XCTAssertNil(m.draftRun.memory)
-        await waitFor("transcript") { m.phase == .transcript }
-        XCTAssertEqual(drafter.events, ["draft", "released"])
-        try? await Task.sleep(nanoseconds: 300_000_000)      // the abandoned draft finishing changes nothing
-        XCTAssertEqual(m.phase, .transcript)
-        XCTAssertEqual(m.note, "")
-        XCTAssertEqual(drafter.releases, 1)
-        m.draft()                                            // and drafting again still works
-        await waitFor("note") { m.phase == .note }
-        m.draft()
-        await waitFor("drafting again") { m.draftRun.isRunning }
-        m.stopDraft()
-        await waitFor("note again") { m.phase == .note }     // the earlier note is kept
-        XCTAssertTrue(m.note.contains("format soap"))
-    }
-
-    func testTheTranscriptNotesOnlyAMacWithTooLittleMemoryForTheModel() {
-        let small = { MemoryStatus(totalBytes: 8 << 30, freePercent: 90) }
-        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, drafting: drafter, deidentifying: deidentifier, memory: small)
-        XCTAssertTrue(m.memoryAdvice?.contains("Gemma 4 E4B takes") == true, m.memoryAdvice ?? "nil")
-        defaults.set("bonsai", forKey: SessionSettings.Key.noteModel)
-        XCTAssertTrue(m.memoryAdvice?.contains("Bonsai takes") == true, m.memoryAdvice ?? "nil")
-        let busy = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, drafting: drafter, deidentifying: deidentifier,
-                                memory: { MemoryStatus(totalBytes: 16 << 30, freePercent: 5, swapUsedBytes: 12 << 30, swapTotalBytes: 13 << 30) })
-        XCTAssertNil(busy.memoryAdvice)
     }
 
     // MARK: settings
@@ -1036,85 +790,13 @@ final class SessionModelTests: XCTestCase {
         m.stop()
         await waitFor("transcript") { m.phase == .transcript }
         XCTAssertEqual(m.transcript, "Dr Lee: hello\nPatient: hi")
-        m.draft()
-        await waitFor("note") { m.phase == .note }
-        XCTAssertEqual(drafter.asked.last?.systemLabel, "Patient")
-        XCTAssertEqual(drafter.asked.last?.transcript, "Dr Lee: hello\nPatient: hi")
     }
 
     func testTheFormatIsRememberedForTheNextLaunch() {
-        let first = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, drafting: drafter, deidentifying: deidentifier)
+        let first = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, deidentifying: deidentifier)
         first.format = "dap"
-        let second = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, drafting: drafter, deidentifying: deidentifier)
+        let second = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, deidentifying: deidentifier)
         XCTAssertEqual(second.format, "dap")
     }
 
-    // MARK: drafting
-
-    private func atTranscript(now: @escaping () -> Date = Date.init) async -> SessionModel {
-        let m = await recording(FakeCapture(hello), now: now)
-        m.stop()
-        await waitFor("transcript") { m.phase == .transcript }
-        return m
-    }
-
-    func testDraftAsksForTheChosenFormatWithTheRecordedMinutes() async {
-        var clock = Date(timeIntervalSince1970: 0)
-        let m = await recording(FakeCapture(hello), now: { clock })
-        clock += 125
-        m.stop()
-        await waitFor("transcript") { m.phase == .transcript }
-        m.format = "birp"
-        m.draft()
-        await waitFor("note") { m.phase == .note }
-        XCTAssertEqual(drafter.asked.last?.format, .birp)
-        XCTAssertEqual(drafter.asked.last?.minutes, 2, "whole minutes, rounded down")
-        XCTAssertEqual(m.note, "SUBJECTIVE:\nformat birp\nNote about Bob")
-    }
-
-    func testDraftingShowsProgressThenTheNotesWarnings() async {
-        drafter.warnings = ["proofread it", "the Objective pass failed"]
-        let m = await atTranscript()
-        m.draft()
-        await waitFor("progress") { m.draftTokens == 7 }
-        XCTAssertEqual(m.phase, .working("Drafting…"))
-        XCTAssertEqual(m.draftSteps, ["Drafting…"])          // each step once, however often it reports
-        await waitFor("note") { m.phase == .note }
-        XCTAssertEqual(m.notice, "proofread it\nthe Objective pass failed")
-        try? await Task.sleep(nanoseconds: 100_000_000)
-        XCTAssertEqual(m.phase, .note, "late progress must not replace the note")
-    }
-
-    func testAFailedDraftShowsWhy() async {
-        drafter.error = NoteError.notReady("The note engine is missing.")
-        let m = await atTranscript()
-        m.draft()
-        await waitFor("error") { if case .error = m.phase { true } else { false } }
-        guard case .error(let message) = m.phase else { return }
-        XCTAssertTrue(message.contains("The note engine is missing"), message)
-        XCTAssertEqual(drafter.releases, 1, "a failed draft must not leave the model loaded")
-    }
-
-    func testTheModelIsKeptBetweenDraftsAndReleasedWithTheSession() async {
-        let m = await atTranscript()
-        m.draft()
-        await waitFor("note") { m.phase == .note }
-        m.draft()
-        await waitFor("second note") { self.drafter.asked.count == 2 && m.phase == .note }
-        XCTAssertEqual(drafter.releases, 0)
-        m.newSession()
-        await waitFor("release") { self.drafter.releases == 1 }
-    }
-
-    func testNoteSettingsHaveSoapcapsDefaults() {
-        XCTAssertEqual(settings.noteModel, "gemma4-e4b")
-        XCTAssertEqual(settings.sessionType, "telehealth")
-        settings.defaults.set("bonsai", forKey: SessionSettings.Key.noteModel)
-        settings.defaults.set("in person", forKey: SessionSettings.Key.sessionType)
-        XCTAssertEqual(settings.noteModel, "bonsai")
-        XCTAssertEqual(settings.sessionType, "in person")
-        // A model an earlier version offered means the default now.
-        settings.defaults.set("llama3.1:8b", forKey: SessionSettings.Key.noteModel)
-        XCTAssertEqual(settings.noteModel, "gemma4-e4b")
-    }
 }

@@ -44,7 +44,7 @@ final class DeidentifyTestTests: XCTestCase {
         settings.deidentify = false
         let scratch = NSPasteboard.withUniqueName()
         defer { scratch.releaseGlobally() }
-        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture(hello) }, settings: settings, drafting: FakeDrafter(),
+        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture(hello) }, settings: settings,
                              deidentifying: FakeDeidentifier())
         m.deidentifyTest.start()
         await waitFor("a verdict") { m.deidentifyTest.state != .running }

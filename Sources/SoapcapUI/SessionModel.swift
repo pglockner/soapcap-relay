@@ -8,11 +8,11 @@ import SwiftUI
 @MainActor
 final class SessionModel: ObservableObject {
     enum Phase: Equatable {
-        case idle, recording, paused, working(String), transcript, note, handoff, error(String), checks([Check])
+        case idle, recording, paused, working(String), transcript, handoff, error(String), checks([Check])
     }
 
     /// The three steps of a session, as the bar across the window shows them.
-    enum Stage: Int, CaseIterable { case record, transcript, note, handoff }
+    enum Stage: Int, CaseIterable { case record, transcript, handoff }
 
     nonisolated static let formats = ["soap", "dap", "birp"]
     /// How many lines the recording screen's live strip keeps.
@@ -20,12 +20,10 @@ final class SessionModel: ObservableObject {
 
     @Published var phase: Phase = .idle {
         didSet {
-            modelTest.isBlocked = phase == .recording || phase == .paused
-            deidentifyTest.isBlocked = modelTest.isBlocked
+            deidentifyTest.isBlocked = phase == .recording || phase == .paused
             switch phase {
             case .idle, .recording, .paused: stage = .record
             case .transcript: stage = .transcript
-            case .note: stage = .note
             case .handoff: stage = .handoff
             case .working, .error, .checks: break       // wherever the session had got to
             }
@@ -41,12 +39,10 @@ final class SessionModel: ObservableObject {
     /// Each pause in the session: where it fell and how long it lasted.
     @Published var pauses: [SessionPause] = []
     /// Whether the transcript on hand was de-identified, and that step
-    /// succeeded. Only then is saving it to a file offered, and a note
-    /// drafted from it is de-identified in turn.
+    /// succeeded. Only then is saving it to a file offered.
     @Published var transcriptIsDeidentified = false
     /// Whether de-identifying the transcript replaced any name.
     @Published var transcriptNamesFound = true
-    @Published var note = ""
     /// The transcript once de-identified, and what has been taken out of it
     /// by hand since. Nil until then: there is nothing to hand off.
     @Published var removal: Removal?
@@ -54,10 +50,8 @@ final class SessionModel: ObservableObject {
     @Published private(set) var silentSide: SpeakerRole?
     /// Where Copy and open takes the text.
     @Published var service = AIService.chatGPT
-    /// Whether the note on hand was de-identified, and that step succeeded.
-    @Published var noteIsDeidentified = false
     /// Whether de-identifying was asked for in this session, chosen or by
-    /// default. From then on, whatever still has names in it says so.
+    /// default. From then on, a transcript that still has names in it says so.
     @Published var deidentifyWanted = false
     /// Why the last attempt at de-identifying failed.
     @Published var deidentifyError = ""
@@ -68,22 +62,16 @@ final class SessionModel: ObservableObject {
     private var deidentifiesByDefault: Bool
     /// Whether de-identifying is under way: a change to the setting waits.
     private var deidentifyRunning = false
-    /// What stands under the transcript and under the note.
-    @Published var notes = ScreenNotes()
+    /// What stands under the transcript.
+    @Published var notes: [String] = []
 
-    /// The transcript or the note: the one on screen, or being worked on.
-    private var screen: Stage { stage == .note ? .note : .transcript }
-
-    /// What stands under the transcript or the note, whichever is on screen:
-    /// each says only what is so of itself. Under a de-identified transcript,
-    /// it also says when no name was found in it. Under one that isn't, with
-    /// no banner over it, it says when the model failed its check, which is
-    /// why De-identify isn't offered.
+    /// What stands under the transcript. Under a de-identified one, it also
+    /// says when no name was found in it. Under one that isn't, with no
+    /// banner over it, it says when the model failed its check, which is why
+    /// De-identify isn't offered.
     var notice: String {
-        guard screen == .transcript else { return notes[.note] }
-        return [notes[.transcript],
-                noNamesFound ? "No names were found. If anyone was named in this session, the name is still in the transcript: read it through." : "",
-                modelIsDamaged && !transcriptIsDeidentified && !deidentifyWanted ? ModelAvailability.damaged.trouble : ""]
+        (notes + [noNamesFound ? "No names were found. If anyone was named in this session, the name is still in the transcript: read it through." : "",
+                  modelIsDamaged && !transcriptIsDeidentified && !deidentifyWanted ? ModelAvailability.damaged.trouble : ""])
             .filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
@@ -99,36 +87,22 @@ final class SessionModel: ObservableObject {
         LabeledText(transcript, kind: .transcript).body.split(whereSeparator: \.isWhitespace).count
     }
 
-    /// The banner over the transcript or the note, whichever is on screen.
-    var warning: String { warning(on: screen) }
-
-    /// Set while de-identifying was asked for and that text still has names
-    /// in it, until it is de-identified or the session ends.
-    func warning(on step: Stage) -> String {
-        let undone = step == .note ? !note.isEmpty && !noteIsDeidentified : !transcriptIsDeidentified
-        guard deidentifyWanted, undone else { return "" }
-        return ["Not de-identified. This \(step == .note ? "note" : "transcript") still contains names and other identifying details.",
+    /// The banner over the transcript. Set while de-identifying was asked
+    /// for and it still has names in it, until it is de-identified or the
+    /// session ends.
+    var warning: String {
+        guard deidentifyWanted, !transcriptIsDeidentified else { return "" }
+        return ["Not de-identified. This transcript still contains names and other identifying details.",
                 modelTrouble.isEmpty ? deidentifyError : modelTrouble].filter { !$0.isEmpty }.joined(separator: "\n")
     }
     @Published var elapsed = 0      // seconds recorded; stands still while paused
     @Published var liveLines: [LiveLine] = []
-    @Published var copied = false
-    /// The steps the draft in flight has been through, the last of them still
-    /// going, and how much the model has written in that one when it says.
-    @Published var draftSteps: [String] = []
-    @Published var draftTokens: Int?
-    /// The format the note on hand was drafted in; the picker may have moved since.
-    @Published private(set) var draftedFormat = ""
-    /// The note model: whether it is working, and the memory in use meanwhile.
-    let draftRun: DraftRun
-    /// Trying the note model on the sample session, from Settings or the checks screen.
-    let modelTest: ModelTest
-    /// Trying the de-identification model on a made-up sentence, from the same places.
+    /// Trying the de-identification model, from Settings or the checks screen.
     let deidentifyTest: DeidentifyTest
 
-    /// Whether something stands in the way of a session or its note, as of
-    /// the last time the checks were gathered: when the app opened, or
-    /// whenever Check was last chosen.
+    /// Whether something stands in the way of a session, as of the last time
+    /// the checks were gathered: when the app opened, or whenever Check was
+    /// last chosen.
     @Published var needsAttention = false
     /// Whether the de-identification model can be used, so De-identify is offered.
     @Published private(set) var canDeidentify = false
@@ -144,7 +118,6 @@ final class SessionModel: ObservableObject {
     private let makeCapture: () -> Capturing
     private let now: () -> Date
     private let checkup: Checkup
-    private let readMemory: () -> MemoryStatus?
     private let deidentifying: Deidentifying
     /// The de-identification model on this Mac, and downloading it.
     let setup: ModelSetup
@@ -155,29 +128,23 @@ final class SessionModel: ObservableObject {
     private var timer: Timer?
     /// Bumped by newSession() so work that finishes afterwards is ignored.
     private var generation = 0
-    /// Where the draft in flight was asked for, to go back to if it is stopped.
-    private var draftedFrom: Stage = .transcript
 
-    /// `pasteboard` is where Keep puts the note. Tests give one of their
-    /// own: the real one belongs to whoever is at the Mac.
+    /// `pasteboard` is where the hand-off text is copied. Tests give one of
+    /// their own: the real one belongs to whoever is at the Mac.
     init(pasteboard: NSPasteboard = .general,
          makeCapture: @escaping () -> Capturing = { CaptureSession() }, now: @escaping () -> Date = Date.init,
-         settings: SessionSettings = SessionSettings(), drafting: Drafting? = nil,
+         settings: SessionSettings = SessionSettings(),
          deidentifying: Deidentifying? = nil, setup: ModelSetup? = nil, launcher: Launcher = Launcher(),
-         memory: @escaping () -> MemoryStatus? = MemoryStatus.current,
          fixer: Fixer = Fixer(), checks: (() async -> [Check])? = nil) {
         self.pasteboard = pasteboard
         self.makeCapture = makeCapture
         self.now = now
         self.settings = settings
-        draftRun = DraftRun(drafting: drafting ?? ModelDrafting(settings: settings), memory: memory)
-        modelTest = ModelTest(run: draftRun, settings: settings)
         self.deidentifying = deidentifying ?? ModelDeidentifying()
         self.setup = setup ?? .shared
         self.launcher = launcher
         deidentifyTest = DeidentifyTest(deidentifying: self.deidentifying)
-        readMemory = memory
-        checkup = Checkup(gather: checks ?? Checkup.everything(settings: settings, memory: memory), fixer: fixer)
+        checkup = Checkup(gather: checks ?? Checkup.everything(settings: settings), fixer: fixer)
         format = settings.format
         deidentifiesByDefault = settings.deidentify
         refreshDeidentify()
@@ -197,16 +164,15 @@ final class SessionModel: ObservableObject {
     }
 
     /// Whether the wish to de-identify, if any, came from the setting: a
-    /// transcript on hand in which nothing was de-identified, and
-    /// De-identify not chosen.
+    /// transcript on hand that isn't de-identified, and De-identify not chosen.
     private var wishFollowsSetting: Bool { !transcript.isEmpty && !transcriptIsDeidentified && !deidentifyChosen }
 
     /// Takes on a change to De-identify by default; call whenever the
-    /// settings may have changed. While the session has a transcript in
-    /// which nothing was de-identified, and De-identify wasn't chosen, the
-    /// banner shows or goes as if the session had stopped with the setting
-    /// as it is now. Nothing is run: a setting never starts work on a
-    /// session's text. A change while de-identifying is taken on after it.
+    /// settings may have changed. While the session has a transcript that
+    /// isn't de-identified, and De-identify wasn't chosen, the banner shows
+    /// or goes as if the session had stopped with the setting as it is now.
+    /// Nothing is run: a setting never starts work on a session's text. A
+    /// change while de-identifying is taken on after it.
     func deidentifySettingChanged() {
         guard !deidentifyRunning, settings.deidentify != deidentifiesByDefault else { return }
         deidentifiesByDefault = settings.deidentify
@@ -217,8 +183,8 @@ final class SessionModel: ObservableObject {
 
     /// Replaces identifying text, or keeps why it couldn't and returns nil:
     /// the session's text is kept, but never shown as if it had been checked.
-    private func deidentified(_ text: String, kind: LabeledText.Kind) async -> Deidentified? {
-        do { return try await deidentifying.deidentify(text, kind: kind) } catch {
+    private func deidentified(_ text: String) async -> Deidentified? {
+        do { return try await deidentifying.deidentify(text, kind: .transcript) } catch {
             // A model whose files failed their check is not offered again,
             // and its state, which outlasts this attempt, says why.
             deidentifyError = error is ModelCheckError ? "" : error.localizedDescription
@@ -229,8 +195,7 @@ final class SessionModel: ObservableObject {
 
     func start() {
         guard phase == .idle else { return }
-        modelTest.stop()        // a session has the Mac to itself
-        notes = ScreenNotes(); copied = false; liveLines = []; stopwatch = Stopwatch(); elapsed = 0
+        notes = []; liveLines = []; stopwatch = Stopwatch(); elapsed = 0
         phase = .working("Starting…")
         labels = (settings.micLabel, settings.systemLabel)
         let locale = settings.locale, echoCancellation = settings.echoCancellation
@@ -326,7 +291,7 @@ final class SessionModel: ObservableObject {
             phase = .error("No speech was captured.\n\nUse Check permissions to see whether Soapcap can use the microphone and hear the call.")
             return
         }
-        notes[.transcript] = Transcript.oneSidedNotice(segments, mic: labels.mic, system: labels.system) ?? ""
+        notes = Transcript.oneSidedNotice(segments, mic: labels.mic, system: labels.system).map { [$0] } ?? []
         phase = .transcript
         let availability = refreshDeidentify()
         deidentifiesByDefault = settings.deidentify
@@ -338,44 +303,28 @@ final class SessionModel: ObservableObject {
         }
     }
 
-    /// Replaces names and other identifying details in whichever of the
-    /// transcript and the note still has them, so that the two agree, then
-    /// goes back to the screen it was chosen on. Done as the session stops
-    /// when Settings says so, and otherwise when chosen from the transcript,
-    /// or from a note that still has names in it.
+    /// Replaces names and other identifying details in the transcript. Done
+    /// as the session stops when Settings says so, and otherwise when chosen.
     func deidentify(chosen: Bool = true) {
-        let noteUndone = !note.isEmpty && !noteIsDeidentified
-        guard phase == .transcript || phase == .note, canDeidentify, !transcriptIsDeidentified || noteUndone else { return }
-        let gen = generation, back: Stage = phase == .note ? .note : .transcript
+        guard phase == .transcript, canDeidentify, !transcriptIsDeidentified else { return }
+        let gen = generation
         deidentifyWanted = true
         if chosen { deidentifyChosen = true }
         deidentifyError = ""
         deidentifyRunning = true
-        phase = .working(transcriptIsDeidentified ? "De-identifying the note…" : "De-identifying the transcript…")
+        phase = .working("De-identifying the transcript…")
         Task {
             // A change to the setting meanwhile is taken on once this is done.
             defer { if gen == generation { deidentifyRunning = false; deidentifySettingChanged() } }
-            if !transcriptIsDeidentified {
-                let d = await deidentified(transcript, kind: .transcript)
-                guard gen == generation else { return }
-                guard let d else { return show(back) }
-                transcript = d.text
+            let done = await deidentified(transcript)
+            guard gen == generation else { return }
+            if let done {
+                transcript = done.text
                 transcriptIsDeidentified = true
-                transcriptNamesFound = d.namesFound
-                notes.tell("Transcript: \(d.summary)", on: .transcript)
+                transcriptNamesFound = done.namesFound
+                notes.append("Transcript: \(done.summary)")
             }
-            if !note.isEmpty, !noteIsDeidentified {
-                phase = .working("De-identifying the note…")
-                let n = await deidentified(note, kind: .note)
-                guard gen == generation else { return }
-                if let n {
-                    // A note kept with its names in it is not the one here now.
-                    if n.text != note { note = n.text; copied = false }
-                    noteIsDeidentified = true
-                    notes.tell("Note: \(n.summary)", on: .note)
-                }
-            }
-            show(back)
+            phase = .transcript
         }
     }
 
@@ -383,87 +332,12 @@ final class SessionModel: ObservableObject {
     /// were found is passed on here, not left to the file's default.
     var transcriptFile: TranscriptFile {
         TranscriptFile(transcript: transcript, times: lineTimes, pauses: pauses,
-                       about: SessionLine.line(minutes: elapsed / 60, type: settings.sessionType),
+                       about: SessionLine.line(minutes: elapsed / 60),
                        noNamesFound: noNamesFound)
     }
 
-    /// A note for a Mac with too little memory for the chosen model, or nil.
-    /// Read afresh each time it is asked.
-    var memoryAdvice: String? {
-        ModelCatalog.memoryAdvice(for: settings.noteModel, memory: readMemory())
-    }
-
-    /// Drafts with the chosen model. Another model than the one loaded is
-    /// loaded in its place.
-    func draft() {
-        guard let noteFormat = NoteFormat(rawValue: format) else { return }
-        let gen = generation
-        draftedFrom = stage == .note ? .note : .transcript
-        stage = .note
-        draftSteps = []; draftTokens = nil
-        phase = .working("Drafting a \(format.uppercased()) note…")
-        Task {
-            let drafted: DraftedNote
-            do {
-                // Nil when the draft was stopped; stopDraft() has the screen.
-                guard let done = try await draftRun.draft(format: noteFormat, transcript: transcript, minutes: elapsed / 60,
-                                                          systemLabel: labels.system, progress: { progress in
-                    Task { @MainActor in self.show(progress, generation: gen) }
-                }), gen == generation else { return }
-                drafted = done
-            } catch {
-                if gen == generation { phase = .error("Note drafting failed.\n\n\(error.localizedDescription)") }
-                return
-            }
-            note = drafted.text
-            noteIsDeidentified = false
-            draftedFormat = noteFormat.rawValue
-            var notices = drafted.warnings
-            // Not with a model that has gone since: the note's banner says so.
-            if transcriptIsDeidentified, refreshDeidentify() == .ready {
-                phase = .working("De-identifying the note…")
-                let d = await deidentified(note, kind: .note)
-                guard gen == generation else { return }
-                if let d { note = d.text; noteIsDeidentified = true; notices.append("Note: \(d.summary)") }
-            }
-            notes[.note] = notices.joined(separator: "\n")
-            copied = false
-            phase = .note
-        }
-    }
-
-    /// Gives up on the draft in flight and frees the model's memory, then
-    /// goes back to the transcript (or to the note being drafted again).
-    /// The screen waits for the model to go, so that another draft can't
-    /// start while the first one's model is still shutting down.
-    func stopDraft() {
-        guard draftRun.isRunning, !modelTest.isRunning else { return }
-        generation += 1
-        let gen = generation, back = draftedFrom
-        let stopping = draftRun.stop()
-        phase = .working("Stopping…")
-        Task {
-            await stopping.value
-            if gen == generation { show(back) }
-        }
-    }
-
-    /// Progress arrives from the drafter's own thread, possibly after the
-    /// draft is over; only a draft still in flight may change the screen.
-    private func show(_ progress: DraftProgress, generation gen: Int) {
-        guard draftRun.isRunning, gen == generation else { return }
-        if draftSteps.last != progress.title { draftSteps.append(progress.title) }
-        draftTokens = progress.tokens
-        phase = .working(progress.title)
-    }
-
-    /// Whether there is a note that hasn't been kept. Drafting again would
-    /// put another in its place, and no two drafts come out the same.
-    var hasUnkeptNote: Bool { !note.isEmpty && !copied }
-
-    /// Whether leaving the session now would lose something: its transcript,
-    /// and its note if it has one, until a note has been kept.
-    var hasUnkeptWork: Bool { !(transcript.isEmpty && note.isEmpty) && !copied }
+    /// Whether leaving the session now would lose something: its transcript.
+    var hasUnkeptWork: Bool { !transcript.isEmpty }
 
     /// Whether the checks can be opened: not while a session is being
     /// transcribed or something is in progress, since they take the screen.
@@ -474,41 +348,21 @@ final class SessionModel: ObservableObject {
         }
     }
 
-    /// Whether a step in the bar can be clicked: the transcript once there
-    /// is a note, and back to the note from there. Recording can't be gone
-    /// back to.
+    /// Whether a step in the bar can be clicked: back to the transcript from
+    /// Hand off. Recording can't be gone back to.
     func canGo(to step: Stage) -> Bool {
-        switch (step, phase) {
-        case (.transcript, .note): true
-        case (.note, .transcript): !note.isEmpty
-        default: false
-        }
+        step == .transcript && phase == .handoff
     }
 
     func go(to step: Stage) {
-        if canGo(to: step) { show(step) }
+        if canGo(to: step) { phase = .transcript }
     }
 
-    /// Leaves an error or the checks for the session as it stood: its note
-    /// or transcript if it has one, or else a fresh start. A draft that
-    /// fails must not cost the transcript.
+    /// Leaves an error or the checks for the session as it stood: its
+    /// transcript if it has one, or else a fresh start.
     func back() {
         guard !transcript.isEmpty else { return newSession() }
-        show(stage == .note && !note.isEmpty ? .note : .transcript)
-    }
-
-    /// Puts the transcript or the note on screen, with what stands under it.
-    private func show(_ step: Stage) {
-        phase = step == .note ? .note : .transcript
-    }
-
-    func keep() {
-        let pb = pasteboard
-        pb.clearContents()
-        pb.setString(note, forType: .string)
-        // Convention (nspasteboard.org) asking clipboard managers not to record this.
-        pb.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
-        copied = true
+        phase = stage == .handoff ? .handoff : .transcript
     }
 
     /// The exact text to hand over, in the chosen format. Nil until the
@@ -520,7 +374,7 @@ final class SessionModel: ObservableObject {
     func save(to url: URL) throws {}
 
     /// Reports what this app can do: its own permissions and speech
-    /// recognition, the note model, and de-identification.
+    /// recognition, and de-identification.
     func diagnose() {
         let gen = generation
         Task {
@@ -556,9 +410,8 @@ final class SessionModel: ObservableObject {
         stopwatch = Stopwatch()
         if let capture { Task { _ = await capture.stop() } }
         capture = nil
-        draftRun.stop()
-        liveLines = []; transcript = ""; lineTimes = []; pauses = []; note = ""; notes = ScreenNotes(); copied = false
-        transcriptIsDeidentified = false; transcriptNamesFound = true; noteIsDeidentified = false; deidentifyWanted = false; deidentifyError = ""
+        liveLines = []; transcript = ""; lineTimes = []; pauses = []; notes = []
+        transcriptIsDeidentified = false; transcriptNamesFound = true; deidentifyWanted = false; deidentifyError = ""
         deidentifyChosen = false; deidentifyRunning = false
         phase = .idle
         refreshDeidentify()

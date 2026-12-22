@@ -1,7 +1,6 @@
 import AppKit
 import SoapcapCapture
 import SoapcapCore
-import SoapcapNote
 
 /// Looking the Mac over for the checks screen, and doing what the screen's
 /// buttons stand for outside the window. Where the result is shown is the
@@ -18,13 +17,9 @@ struct Checkup {
     let fixer: Fixer
 
     /// Everything the app looks at: its own permissions and speech
-    /// recognition, the note model, de-identification, and memory.
-    static func everything(settings: SessionSettings, memory: @escaping () -> MemoryStatus?) -> () async -> [Check] {
-        {
-            await Readiness.checks(locale: settings.locale)
-                + [await ModelCatalog.check(settings.noteModel)] + [await ModelSetup.shared.check()]
-                + [ModelCatalog.memoryCheck(memory(), model: settings.noteModel)]
-        }
+    /// recognition, and de-identification.
+    static func everything(settings: SessionSettings) -> () async -> [Check] {
+        { await Readiness.checks(locale: settings.locale) + [await ModelSetup.shared.check()] }
     }
 
     /// Does what a button stands for. macOS answers a permission question

@@ -11,11 +11,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var session: SessionModel?
     var uninstaller = Uninstaller()
 
-    /// Nothing an earlier run fetched is kept, nor anything an earlier
-    /// version left that this one no longer uses.
+    /// Nothing an earlier run fetched is kept.
     func applicationWillFinishLaunching(_ notification: Notification) {
         uninstaller.removeCache()
-        uninstaller.removeRetired()
     }
 
     func applicationWillTerminate(_ notification: Notification) {}
@@ -53,7 +51,6 @@ public struct SoapcapApp: App {
                     Task { @MainActor in model.deidentifySettingChanged() }
                 }
                 .onAppear { model.deidentifySettingChanged() }
-                .task { AppDelegate.beforeQuit = { [model] in await model.draftRun.stop().value } }
                 .task { model.setUpIfNeeded() }
         }
         // Tall enough the first time for the setup screen to show every row.
@@ -82,6 +79,6 @@ public struct SoapcapApp: App {
             }
             .labelStyle(.titleAndIcon)
         }
-        Settings { SettingsView(test: model.modelTest, deidentifyTest: model.deidentifyTest, stop: { [model] in await model.draftRun.stop().value }) }
+        Settings { SettingsView(session: model) }
     }
 }

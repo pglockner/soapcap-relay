@@ -1,16 +1,15 @@
-import SoapcapCore
 import SoapcapDeidentify
 import SwiftUI
 
-// The transcript: de-identified or not, short of memory, and long sessions
-// with the minute index and pauses.
+// The transcript: de-identified or not, and long sessions with the minute
+// index and pauses.
 
 #Preview("Transcript") {
     sampleScreen {
         $0.phase = .transcript
         $0.transcript = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
         $0.lineTimes = [2, 9, 21, 24]
-        $0.notes[.transcript] = "Transcript: 2 identifying details replaced (first name, date)"
+        $0.notes = ["Transcript: 2 identifying details replaced (first name, date)"]
         $0.transcriptIsDeidentified = true
     }
 }
@@ -20,7 +19,7 @@ import SwiftUI
         $0.phase = .transcript
         $0.transcript = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
         $0.lineTimes = [2, 9, 21, 24]
-        $0.notes[.transcript] = "Transcript: 2 identifying details replaced (first name, date)"
+        $0.notes = ["Transcript: 2 identifying details replaced (first name, date)"]
         $0.transcriptIsDeidentified = true
     }
     .preferredColorScheme(.dark)
@@ -50,35 +49,6 @@ import SwiftUI
         $0.transcript = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
         $0.deidentifyWanted = true
         $0.modelTrouble = ModelDeidentifying.availability(.missing, wasInstalled: true).trouble
-    }
-}
-
-#Preview("Transcript, only the note not de-identified") {
-    sampleScreen {
-        $0.phase = .transcript
-        $0.transcript = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
-        $0.transcriptIsDeidentified = true
-        $0.notes[.transcript] = "Transcript: 2 identifying details replaced (first name, date)"
-        $0.note = "53 minutes, telehealth\n\nSUBJECTIVE:\nThe client reported sleeping better."
-        $0.deidentifyWanted = true
-        $0.deidentifyError = DeidentifyError.lineCountChanged.localizedDescription
-    }
-}
-
-#Preview("Transcript, Mac short of memory") {
-    let defaults = MemoryDefaults()
-    defaults.set("bonsai", forKey: SessionSettings.Key.noteModel)
-    let m = SessionModel(settings: SessionSettings(defaults: defaults), memory: { MemoryStatus(totalBytes: 8 << 30, freePercent: 60) })
-    m.phase = .transcript
-    m.transcript = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
-    return ContentView().environmentObject(m).frame(width: 560, height: 420)
-}
-
-#Preview("Transcript, gone back to from a note not kept") {
-    sampleScreen {
-        $0.phase = .transcript
-        $0.transcript = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
-        $0.note = "53 minutes, telehealth\n\nSUBJECTIVE:\nThe client reported sleeping better."
     }
 }
 
@@ -121,7 +91,7 @@ import SwiftUI
 #Preview("Transcript, a short session") {
     sampleScreen {
         longSession($0, minutes: 7, pauses: [SessionPause(at: 40, length: 95)])
-        $0.notes[.transcript] = "Transcript: 2 identifying details replaced (first name, date)"
+        $0.notes = ["Transcript: 2 identifying details replaced (first name, date)"]
         $0.transcriptIsDeidentified = true
     }
 }

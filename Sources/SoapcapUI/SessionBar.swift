@@ -31,7 +31,7 @@ struct SessionBar: ToolbarContent {
                 .foregroundStyle(m.needsAttention ? AnyShapeStyle(.orange) : AnyShapeStyle(.primary))
                 .disabled(!m.canCheck)
                 .help(m.needsAttention ? "Something needs attention. Click to see what"
-                      : "Check that Soapcap can hear both sides and draft a note")
+                      : "Check that Soapcap can hear both sides")
                 .accessibilityValue(m.needsAttention ? "needs attention" : "")
             SettingsLink { Label("Settings", systemImage: "gearshape") }
                 .help("Settings")
@@ -39,8 +39,8 @@ struct SessionBar: ToolbarContent {
     }
 }
 
-/// Record, Transcript, Note: where a session is, and a way back to the
-/// transcript once there is a note. Drawn as Activity Monitor's segments
+/// Record, Transcript, Hand off: where a session is, and a way back to the
+/// transcript from Hand off. Drawn as Activity Monitor's segments
 /// are: the step in hand on a pill, the ones that can be gone to at full
 /// strength, and the rest dimmed, as a segment that can't be picked is.
 struct StageBar: View {
@@ -79,8 +79,7 @@ struct StageBar: View {
         switch step {
         case .record: "Record"
         case .transcript: "Transcript"
-        case .note: "Note"
-        case .handoff: ""
+        case .handoff: "Hand off"
         }
     }
 }

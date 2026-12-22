@@ -1,11 +1,9 @@
 import SwiftUI
 
-/// The transcript once the session has stopped: De-identify or Save
-/// transcript above it, and the format and Draft note below.
+/// The transcript once the session has stopped, with De-identify or Save
+/// transcript above it.
 struct TranscriptScreen: View {
     @EnvironmentObject var m: SessionModel
-    /// Asked before a note that hasn't been kept is drafted over.
-    @State private var asksToReplace = false
     /// Whether the panel that saves the transcript is up, and what went
     /// wrong if a save failed.
     @State private var savesTranscript = false
@@ -27,34 +25,13 @@ struct TranscriptScreen: View {
                 } else if m.canDeidentify {
                     Button("De-identify") { m.deidentify() }
                         .controlSize(.small)
-                        .help("Replace names and other identifying details with tokens, in the transcript and in the note. Then the transcript can be saved.")
+                        .help("Replace names and other identifying details with tokens. Then the transcript can be saved.")
                 }
             }
             WarningBanner(text: m.warning)
             TranscriptView(text: m.transcript, times: m.lineTimes, pauses: m.pauses)
             if !m.notice.isEmpty { Text(m.notice).font(.caption).foregroundStyle(.caution) }
-            // Settings can change the model, so this is asked again every few seconds.
-            TimelineView(.periodic(from: .now, by: 5)) { _ in
-                if let advice = m.memoryAdvice {
-                    Label(advice, systemImage: "memorychip").font(.caption).foregroundStyle(.secondary)
-                }
-            }
             HStack {
-                Picker("Format", selection: $m.format) {
-                    ForEach(SessionModel.formats, id: \.self) { Text($0.uppercased()) }
-                }.pickerStyle(.segmented).fixedSize()
-                Button(m.hasUnkeptNote ? "Draft again" : "Draft note") {
-                    if m.hasUnkeptNote { asksToReplace = true } else { m.draft() }
-                }
-                // Return doesn't draft over a note that hasn't been kept.
-                .keyboardShortcut(m.hasUnkeptNote ? nil : .defaultAction)
-                .alert("Replace the note you haven't kept?", isPresented: $asksToReplace) {
-                    Button("Cancel", role: .cancel) {}
-                    Button("Draft again", role: .destructive) { m.draft() }
-                } message: {
-                    Text("Drafting again writes a new note in its place, and the one you have can't be got back. To hold on to it, go to the note and choose Keep first.")
-                }
-                NoteModelPicker()
                 Spacer()
                 LeaveButton(m: m)
             }

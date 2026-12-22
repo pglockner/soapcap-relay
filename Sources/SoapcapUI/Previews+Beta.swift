@@ -6,9 +6,9 @@ import SwiftUI
 
 #Preview("Help") { HelpView(isBeta: true).frame(width: 800, height: 600) }
 
-#Preview("Help, a section") { HelpView(isBeta: true, showing: "Settings").frame(width: 800, height: 600) }
+#Preview("Help, a section") { HelpView(isBeta: true, showing: "Privacy").frame(width: 800, height: 600) }
 
 #Preview("Report a Problem") {
     ProblemReportView(report: ProblemReport(version: AppVersion(marketing: "0.12.1", build: "161"),
-                                            macOS: "Version 27.0.1 (Build 27A5301)", memoryGB: 16, noteModel: "gemma4-e4b"))
+                                            macOS: "Version 27.0.1 (Build 27A5301)", memoryGB: 16))
 }

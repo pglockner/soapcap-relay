@@ -28,16 +28,3 @@ final class StopwatchTests: XCTestCase {
         XCTAssertEqual(watch.halt(at: at(120)), 60)
     }
 }
-
-final class ScreenNotesTests: XCTestCase {
-    func testTheTranscriptAndTheNoteEachKeepTheirOwn() {
-        var notes = ScreenNotes()
-        notes.tell("Transcript: 2 details replaced", on: .transcript)
-        notes.tell("one side only", on: .transcript)
-        XCTAssertEqual(notes[.transcript], "Transcript: 2 details replaced\none side only")
-        XCTAssertEqual(notes[.note], "")
-        notes.tell("proofread it", on: .note)
-        XCTAssertEqual(notes[.note], "proofread it")
-        XCTAssertEqual(notes[.transcript], "Transcript: 2 details replaced\none side only")
-    }
-}

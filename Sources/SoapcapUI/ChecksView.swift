@@ -4,9 +4,6 @@ import SwiftUI
 /// What the app needs in order to record, and what to do about anything missing.
 struct ChecksView: View {
     let checks: [Check]
-    /// Trying the note model, offered on its row once the model is there.
-    @ObservedObject var test: ModelTest
-    let model: String
     /// Trying the de-identification model, offered on its row once the model is ready.
     @ObservedObject var deidentifyTest: DeidentifyTest
     @ObservedObject var setup = ModelSetup.shared
@@ -23,10 +20,9 @@ struct ChecksView: View {
         return check
     }
 
-    /// A row's status, with the trials of the models counted in: a model
-    /// that is there but drafted a faulty note, or left the test name in, is not ready.
+    /// A row's status, with the trial of the model counted in: one that is
+    /// there but left the test name in is not ready.
     private func status(of check: Check) -> Check.Status {
-        if check.title == "Note model", check.status == .ok, case .problem(let tested, _) = test.state, tested == model { return .warning }
         if check.title == "De-identify", check.status == .ok, deidentifyTest.foundProblem { return .warning }
         return check.status
     }
@@ -56,10 +52,6 @@ struct ChecksView: View {
                                         if fix.action == .showSettings { openSettings() } else { perform(fix.action) }
                                     }.controlSize(.small).padding(.top, 2)
                                 }
-                                if check.title == "Note model", check.status != .failed {
-                                    // The Memory line below has the note for a Mac short of memory.
-                                    ModelTestView(test: test, model: model, advisesOnMemory: false).controlSize(.small).padding(.top, 2)
-                                }
                                 if check.title == "De-identify", check.status == .ok, setup.state == .ready {
                                     DeidentifyTestView(test: deidentifyTest).controlSize(.small).padding(.top, 2)
                                 }
@@ -70,8 +62,8 @@ struct ChecksView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(10)
             }
-            // In a box of its own, as the transcript and the note are: a row
-            // cut off by its edge shows that there are more below.
+            // In a box of its own, as the transcript is: a row cut off by
+            // its edge shows that there are more below.
             .scrollIndicators(.visible)
             .scrollIndicatorsFlash(onAppear: true)
             .readingBox()

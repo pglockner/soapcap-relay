@@ -1,7 +1,6 @@
 import SoapcapCapture
 import SoapcapCore
 import SoapcapDeidentify
-import SoapcapNote
 import XCTest
 @testable import SoapcapUI
 
@@ -29,38 +28,6 @@ final class FakeCapture: Capturing {
     func resume() { calls.append("resume") }
     func stop() async -> [Segment] { calls.append("stop"); continuation.finish(); return segments }
     func hear(_ line: LiveLine) { continuation.yield(line) }
-}
-
-/// Scripted drafting: returns a note naming the format, and records what it was asked.
-@MainActor final class FakeDrafter: Drafting {
-    var warnings: [String] = []
-    var error: Error?
-    /// The note to hand back; a one-section note naming the format when nil.
-    var text: String?
-    var asked: [(format: NoteFormat, transcript: String, minutes: Int, systemLabel: String)] = []
-    var releases = 0
-    /// How long the model takes to go, in nanoseconds.
-    var releaseDelay: UInt64 = 0
-    /// How long a draft takes, in nanoseconds, unless it is stopped.
-    var draftDelay: UInt64 = 150_000_000
-    /// "draft" as each draft starts and "released" as each release ends.
-    var events: [String] = []
-
-    func draft(format: NoteFormat, transcript: String, minutes: Int, systemLabel: String,
-               progress: @escaping @Sendable (DraftProgress) -> Void) async throws -> DraftedNote {
-        asked.append((format, transcript, minutes, systemLabel))
-        events.append("draft")
-        progress(DraftProgress(title: "Drafting…", tokens: 7))
-        try? await Task.sleep(nanoseconds: draftDelay)
-        if let error { throw error }
-        return DraftedNote(text: text ?? "SUBJECTIVE:\nformat \(format.rawValue)\nNote about Bob", warnings: warnings)
-    }
-
-    func release() async {
-        releases += 1
-        try? await Task.sleep(nanoseconds: releaseDelay)
-        events.append("released")
-    }
 }
 
 let hello = [Segment(speaker: "Therapist", start: 0, end: 1, id: 1, text: "hi Bob"),

@@ -52,9 +52,8 @@ extension Sequence<Check> {
         contains { Check.permissions.contains($0.title) && $0.status != .ok }
     }
 
-    /// Whether something stands in the way of a session or its note: a
-    /// permission still to give, or a check that failed. A warning alone
-    /// (de-identifying not set up, memory short just now) does not.
+    /// Whether something stands in the way of a session: a permission still
+    /// to give, or a check that failed. A warning alone does not.
     public var needAttention: Bool {
         lackPermission || contains { $0.status == .failed }
     }

@@ -13,8 +13,7 @@ struct StopButton: View {
 }
 
 /// Starts afresh. While the session holds something that hasn't been kept it
-/// says Discard, in red, and asks first; once the note is on the clipboard,
-/// leaving is no longer throwing anything away.
+/// says Discard, in red, and asks first.
 struct LeaveButton: View {
     @ObservedObject var m: SessionModel
     @State private var asks = false
@@ -29,7 +28,7 @@ struct LeaveButton: View {
             Button("Cancel", role: .cancel) {}
             Button("Discard", role: .destructive) { m.newSession() }
         } message: {
-            Text(m.note.isEmpty ? "The transcript can't be got back." : "The transcript and the note can't be got back. To hold on to the note, choose Keep first.")
+            Text("The transcript can't be got back.")
         }
     }
 }

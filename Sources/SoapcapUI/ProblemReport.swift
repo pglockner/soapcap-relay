@@ -9,13 +9,11 @@ struct ProblemReport {
     var version: AppVersion
     var macOS: String
     var memoryGB: Int
-    var noteModel: String
 
     static var current: ProblemReport {
         ProblemReport(version: .current,
                       macOS: ProcessInfo.processInfo.operatingSystemVersionString,
-                      memoryGB: Int(ProcessInfo.processInfo.physicalMemory >> 30),
-                      noteModel: SessionSettings().noteModel)
+                      memoryGB: Int(ProcessInfo.processInfo.physicalMemory >> 30))
     }
 
     var subject: String { "Soapcap \(version.text): a problem" }
@@ -26,7 +24,6 @@ struct ProblemReport {
         Soapcap \(version.text)
         macOS \(macOS)
         Memory \(memoryGB) GB
-        Note model \(noteModel)
         """
     }
 

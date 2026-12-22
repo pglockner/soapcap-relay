@@ -30,7 +30,7 @@ struct ReadyScreen: View {
                 if Beta.isBeta(AppVersion.current.marketing) {
                     HStack(spacing: 6) {
                         BetaBadge()
-                        Text("Read every note before you use it.").foregroundStyle(.secondary)
+                        Text("Read each transcript before you hand it off.").foregroundStyle(.secondary)
                     }
                 }
             }
