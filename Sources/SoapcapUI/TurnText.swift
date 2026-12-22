@@ -1,0 +1,135 @@
+import AppKit
+import SoapcapDeidentify
+import SwiftUI
+
+/// How a word of the transcript is lit up while something is picked or
+/// searched for.
+struct Mark: Hashable {
+    enum Kind: Hashable {
+        /// What Remove would take out.
+        case hit
+        /// Offered, and not ticked.
+        case maybe
+        /// Picked by clicking.
+        case picked
+    }
+
+    /// The same for the words that are lit up together.
+    let id: Int
+    let kind: Kind
+    /// The place the arrows have got to.
+    var isCurrent = false
+}
+
+/// One turn of a de-identified transcript, "Therapist: How was the week?",
+/// with each word a thing to click. Only words are: the speaker's label and
+/// the tokens can't be picked.
+struct TurnText: View, Equatable {
+    let turn: Int
+    /// Nil for a line that began with no role.
+    let speaker: SpeakerRole?
+    let pieces: [Removal.Piece]
+    /// By piece.
+    var marks: [Int: Mark] = [:]
+
+    var body: some View {
+        text.textRenderer(Highlighter())
+            // Words that can be clicked look like words, not like links.
+            .tint(.primary)
+    }
+
+    /// Where a click on a word goes, and what is read back from it.
+    static func link(_ place: Removal.Place) -> URL { URL(string: "relay-word:\(place.turn).\(place.piece)")! }
+
+    static func place(_ link: URL) -> Removal.Place? {
+        let parts = link.absoluteString.split(separator: ":").last?.split(separator: ".").compactMap { Int($0) } ?? []
+        return link.scheme == "relay-word" && parts.count == 2 ? Removal.Place(turn: parts[0], piece: parts[1]) : nil
+    }
+
+    /// The turn as one text, cut only where the lighting up changes.
+    private var text: Text {
+        var done = Text(verbatim: ""), run = AttributedString(), mark: Mark?
+        func finish() {
+            let text = Text(run)
+            done = Text("\(done)\(mark.map { text.customAttribute(Lit(mark: $0)) } ?? text)")
+            run = AttributedString()
+        }
+        if let speaker {
+            var label = AttributedString("\(speaker.rawValue): ")
+            label.font = .body.weight(.semibold)
+            run = label
+        }
+        for (i, piece) in pieces.enumerated() {
+            if marks[i] != mark {
+                finish()
+                mark = marks[i]
+            }
+            var part = AttributedString(piece.text)
+            if piece.kind == .word { part.link = Self.link(Removal.Place(turn: turn, piece: i)) }
+            if piece.kind == .token { part.foregroundColor = .secondary }
+            run += part
+        }
+        finish()
+        return done
+    }
+}
+
+private struct Lit: TextAttribute, Hashable {
+    let mark: Mark
+}
+
+/// Draws what is lit up behind its words.
+private struct Highlighter: TextRenderer {
+    var displayPadding: EdgeInsets { EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4) }
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        for line in layout {
+            // One box for the words of a mark that share a line.
+            var boxes: [Int: (mark: Mark, rect: CGRect)] = [:]
+            for run in line {
+                guard let mark = run[Lit.self]?.mark else { continue }
+                let rect = run.typographicBounds.rect
+                boxes[mark.id] = (mark, boxes[mark.id]?.rect.union(rect) ?? rect)
+            }
+            for box in boxes.values { draw(box.mark, in: box.rect, &context) }
+            for run in line {
+                var copy = context
+                // White on the blue of what is picked, in either appearance.
+                if run[Lit.self]?.mark.kind == .picked {
+                    copy.addFilter(.brightness(1))
+                }
+                copy.draw(run)
+            }
+        }
+    }
+
+    private func draw(_ mark: Mark, in rect: CGRect, _ context: inout GraphicsContext) {
+        let box = Path(roundedRect: rect, cornerRadius: 3)
+        switch mark.kind {
+        case .hit:
+            context.fill(box, with: .color(.hit))
+        case .maybe:
+            context.fill(box, with: .color(.maybe))
+            context.fill(Path(CGRect(x: rect.minX, y: rect.maxY - 2, width: rect.width, height: 2)), with: .color(.hit))
+        case .picked:
+            context.fill(box, with: .color(.pick))
+        }
+        if mark.isCurrent {
+            context.stroke(Path(roundedRect: rect.insetBy(dx: -2, dy: -2), cornerRadius: 4), with: .color(.pick), lineWidth: 2)
+        }
+    }
+}
+
+extension Color {
+    /// One color in a light window and another in a dark one.
+    fileprivate static func either(_ light: NSColor, _ dark: NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light })
+    }
+
+    private static func yellow(_ opacity: CGFloat) -> NSColor { NSColor(srgbRed: 1, green: 0.84, blue: 0.04, alpha: opacity) }
+
+    fileprivate static let hit = either(yellow(0.5), yellow(0.33))
+    fileprivate static let maybe = either(yellow(0.18), yellow(0.12))
+    fileprivate static let pick = either(NSColor(srgbRed: 0.04, green: 0.42, blue: 1, alpha: 1),
+                                         NSColor(srgbRed: 0.18, green: 0.52, blue: 1, alpha: 1))
+}

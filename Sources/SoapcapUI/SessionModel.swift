@@ -324,6 +324,8 @@ final class SessionModel: ObservableObject {
 
     func go(to step: Stage) {
         guard canGo(to: step) else { return }
+        // Nothing stays picked behind the next screen.
+        if step == .handoff { removal?.cancel() }
         phase = step == .handoff ? .handoff : .transcript
     }
 

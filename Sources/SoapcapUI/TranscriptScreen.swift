@@ -1,27 +1,91 @@
+import AppKit
+import SoapcapDeidentify
 import SwiftUI
 
 /// The transcript once the session has stopped: what couldn't be done with
-/// it, what was said, and the way on to handing it off.
+/// it, what was said, what to take out of it by hand, and the way on to
+/// handing it off.
 struct TranscriptScreen: View {
     @EnvironmentObject var m: SessionModel
+    /// Whether the cursor is in the search field.
+    @FocusState private var searching: Bool
+    /// Set while the arrows go through the places found, which outlines the
+    /// one they have got to.
+    @State private var stepping = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Transcript").font(.headline)
+            HStack {
+                Text("Transcript").font(.headline)
+                Spacer()
+                if m.removal != nil { searchField }
+            }
+            .frame(minHeight: 24)
             if let blocked = m.blocked {
                 BlockedBanner(why: blocked.why, fix: blocked.fix, setup: m.setup) { m.fixDeidentify() }
             }
-            TranscriptView(text: m.transcript, times: m.lineTimes, pauses: m.pauses)
-            if let summary = m.summary { Text(summary).font(.caption).foregroundStyle(.secondary) }
-            if !m.notice.isEmpty { Text(m.notice).font(.caption).foregroundStyle(.caution) }
+            TranscriptView(text: m.transcript, times: m.lineTimes, pauses: m.pauses,
+                           removal: m.removal, stepping: stepping, click: click)
+            if let removal = m.removal {
+                RemovalBar(removal: removal, searching: searching, change: change, step: step)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                if let summary = m.summary { Text(summary) }
+                if !m.notice.isEmpty { Text(m.notice) }
+            }
+            .font(.caption).foregroundStyle(.caution)
+            .fixedSize(horizontal: false, vertical: true)
             HStack {
                 if m.removal != nil {
-                    Button("Hand off") { m.go(to: .handoff) }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    Button("Hand off") { m.go(to: .handoff) }.buttonStyle(.borderedProminent)
                 }
                 Spacer()
                 LeaveButton(m: m)
             }
         }
+        .background { shortcuts }
+    }
+
+    private var searchField: some View {
+        TextField("Find a name or word (⌘F)", text: Binding(
+            get: { m.removal?.typed ?? "" },
+            // A field that writes back what it holds has changed nothing.
+            set: { text in if text != m.removal?.typed { change { $0.type(text) } } }))
+            .textFieldStyle(.roundedBorder)
+            .frame(width: 210)
+            .focused($searching)
+            // Return goes on to the next place, and with Shift back.
+            .onSubmit { step(NSEvent.modifierFlags.contains(.shift) ? -1 : 1) }
+    }
+
+    /// Command-F and Command-Z, on buttons that aren't seen.
+    private var shortcuts: some View {
+        Group {
+            Button("Find") { searching = true }.keyboardShortcut("f")
+            // In the search field, Undo is the typing's.
+            Button("Undo") { change { $0.undo() } }.keyboardShortcut("z").disabled(searching || m.removal?.canUndo != true)
+        }
+        .opacity(0)
+        .accessibilityHidden(true)
+    }
+
+    private func click(_ place: Removal.Place) {
+        // Asked of the event being handled: whether Shift was held.
+        let shift = NSApp.currentEvent?.modifierFlags.contains(.shift) == true
+        searching = false
+        change { $0.click(place, shift: shift) }
+    }
+
+    private func change(_ work: (inout Removal) -> Void) {
+        guard var removal = m.removal else { return }
+        stepping = false
+        work(&removal)
+        m.removal = removal
+    }
+
+    private func step(_ places: Int) {
+        change { $0.step(by: places) }
+        stepping = true
     }
 }
 
