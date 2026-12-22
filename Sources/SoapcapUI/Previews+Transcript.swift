@@ -1,54 +1,53 @@
 import SoapcapDeidentify
+import SoapcapPII
 import SwiftUI
 
 // The transcript: de-identified or not, and long sessions with the minute
 // index and pauses.
 
+/// Finds nothing, so that a preview needs no model.
+private struct FindsNothing: PIIDetector {
+    func spans(in text: String) async throws -> [Span] { [] }
+}
+
+private let spoken = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
+
+/// Shows `text` as a transcript that de-identifying has been over.
+@MainActor private func showDeidentified(_ m: SessionModel, _ text: String) {
+    m.phase = .transcript
+    _ = Task { m.removal = Removal(try await Deidentifier(detector: FindsNothing()).transcript(text)) }
+}
+
 #Preview("Transcript") {
     sampleScreen {
-        $0.phase = .transcript
-        $0.transcript = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
         $0.lineTimes = [2, 9, 21, 24]
-        $0.notes = ["Transcript: 2 identifying details replaced (first name, date)"]
-        $0.transcriptIsDeidentified = true
+        showDeidentified($0, spoken)
     }
 }
 
 #Preview("Transcript, dark") {
     sampleScreen {
-        $0.phase = .transcript
-        $0.transcript = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
         $0.lineTimes = [2, 9, 21, 24]
-        $0.notes = ["Transcript: 2 identifying details replaced (first name, date)"]
-        $0.transcriptIsDeidentified = true
+        showDeidentified($0, spoken)
     }
     .preferredColorScheme(.dark)
 }
 
 #Preview("Transcript, not de-identified") {
     sampleScreen {
+        $0.setup.show(.ready)
+        $0.heard = spoken
         $0.phase = .transcript
-        $0.transcript = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
-        $0.deidentifyWanted = true
         $0.deidentifyError = DeidentifyError.lineCountChanged.localizedDescription
     }
 }
 
 #Preview("Transcript, model failed its check") {
     sampleScreen {
+        $0.heard = spoken
+        $0.setup.show(.damaged(nil))
+        $0.refreshDeidentify()
         $0.phase = .transcript
-        $0.transcript = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
-        $0.deidentifyWanted = true
-        $0.modelTrouble = ModelCheckError.damaged(file: "weights.safetensors").localizedDescription
-    }
-}
-
-#Preview("Transcript, model gone") {
-    sampleScreen {
-        $0.phase = .transcript
-        $0.transcript = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
-        $0.deidentifyWanted = true
-        $0.modelTrouble = ModelDeidentifying.availability(.missing, wasInstalled: true).trouble
     }
 }
 
@@ -61,7 +60,7 @@ import SwiftUI
         ("Client", "I had the argument with my sister about the house. I didn't sleep at all after that, I just lay there going over what I should have said."),
         ("Therapist", "That sounds exhausting."),
         ("Client", "It was. And then work the next day."),
-        ("Therapist", "When you were lying awake, did you try any of what we practised?"),
+        ("Therapist", "When you were lying awake, did you try any of what we practiced?"),
         ("Client", "The counting, for a bit. It works until I notice that it's working, if that makes sense."),
         ("Therapist", "It does. That's very common."),
     ]
@@ -73,11 +72,10 @@ import SwiftUI
         times.append(time)
         time += 3 + line.what.count / 14
     }
-    m.transcript = lines.joined(separator: "\n")
     m.lineTimes = times
     m.pauses = pauses
     m.elapsed = minutes * 60
-    m.phase = .transcript
+    showDeidentified(m, lines.joined(separator: "\n"))
 }
 
 #Preview("Transcript, a long session") {
@@ -89,11 +87,7 @@ import SwiftUI
 }
 
 #Preview("Transcript, a short session") {
-    sampleScreen {
-        longSession($0, minutes: 7, pauses: [SessionPause(at: 40, length: 95)])
-        $0.notes = ["Transcript: 2 identifying details replaced (first name, date)"]
-        $0.transcriptIsDeidentified = true
-    }
+    sampleScreen { longSession($0, minutes: 7, pauses: [SessionPause(at: 40, length: 95)]) }
 }
 
 #Preview("Transcript, a session paused twice") {
@@ -102,9 +96,8 @@ import SwiftUI
 
 #Preview("Transcript, with a pause in it") {
     sampleScreen {
-        $0.phase = .transcript
-        $0.transcript = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
         $0.lineTimes = [2, 9, 81, 84]
         $0.pauses = [SessionPause(at: 15, length: 95)]
+        showDeidentified($0, spoken)
     }
 }

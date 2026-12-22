@@ -1,4 +1,5 @@
 import SoapcapCapture
+import SoapcapDeidentify
 import SwiftUI
 
 /// The choices that outlast a session, kept in the app's user defaults.
@@ -8,7 +9,6 @@ struct SessionSettings {
         static let systemLabel = "systemLabel"
         static let language = "language"
         static let format = "format"
-        static let deidentify = "deidentify"
         /// Set once the de-identification model was installed and found working.
         static let deidentifyModelInstalled = "deidentifyModelInstalled"
         static let echoCancellation = "echoCancellation"
@@ -18,16 +18,23 @@ struct SessionSettings {
 
     var defaults: UserDefaults = .standard
 
-    private func label(_ key: String, default fallback: String) -> String {
-        let value = (defaults.string(forKey: key) ?? "").trimmingCharacters(in: .whitespaces)
-        // A colon would break "Label: text" lines apart in the wrong place.
-        return value.isEmpty || value.contains(":") ? fallback : value
+    /// The roles of the two sides, from what was chosen for each. Anything
+    /// else stored counts as nothing chosen, and the sides never share a
+    /// role: their lines couldn't be told apart.
+    static func roles(mic: String?, system: String?) -> (mic: SpeakerRole, system: SpeakerRole) {
+        let mine = mic.flatMap(SpeakerRole.init) ?? .therapist
+        let theirs = system.flatMap(SpeakerRole.init) ?? .client
+        return (mine, theirs != mine ? theirs : mine == .client ? .therapist : .client)
+    }
+
+    private var roles: (mic: SpeakerRole, system: SpeakerRole) {
+        Self.roles(mic: defaults.string(forKey: Key.micLabel), system: defaults.string(forKey: Key.systemLabel))
     }
 
     /// Who the microphone is.
-    var micLabel: String { label(Key.micLabel, default: "Therapist") }
+    var micLabel: String { roles.mic.rawValue }
     /// Who the call audio is.
-    var systemLabel: String { label(Key.systemLabel, default: "Client") }
+    var systemLabel: String { roles.system.rawValue }
 
     /// The language to transcribe; the Mac's unless one was chosen.
     var locale: Locale {
@@ -40,13 +47,6 @@ struct SessionSettings {
         nonmutating set { defaults.set(newValue, forKey: Key.format) }
     }
 
-    /// Whether a transcript is de-identified as soon as the session stops,
-    /// once the model is installed. Otherwise De-identify waits to be chosen.
-    var deidentify: Bool {
-        get { defaults.object(forKey: Key.deidentify) as? Bool ?? true }
-        nonmutating set { defaults.set(newValue, forKey: Key.deidentify) }
-    }
-
     /// Whether the microphone is heard through echo cancellation, which keeps
     /// what the speakers play out of your side. Read as a session starts.
     var echoCancellation: Bool { defaults.object(forKey: Key.echoCancellation) as? Bool ?? true }
@@ -56,24 +56,24 @@ struct SettingsView: View {
     @AppStorage(SessionSettings.Key.micLabel) private var micLabel = ""
     @AppStorage(SessionSettings.Key.systemLabel) private var systemLabel = ""
     @AppStorage(SessionSettings.Key.language) private var language = ""
-    @AppStorage(SessionSettings.Key.deidentify) private var deidentify = true
     @AppStorage(SessionSettings.Key.echoCancellation) private var echoCancellation = true
     @State private var languages: [Locale] = []
     /// Trying the de-identification model on a made-up sentence. Watched
     /// here too: what keeps it from running while a session is being
     /// recorded keeps Remove from it as well.
     @ObservedObject var deidentifyTest: DeidentifyTest
-    @ObservedObject var setup = ModelSetup.shared
+    @ObservedObject var setup: ModelSetup
 
     var body: some View {
         Form {
             Section {
-                TextField("Your microphone", text: $micLabel, prompt: Text("Therapist"))
-                TextField("The call", text: $systemLabel, prompt: Text("Client"))
+                rolePicker("Your microphone", $micLabel, chosen: roles.mic, choices: SpeakerRole.allCases)
+                rolePicker("The call", $systemLabel, chosen: roles.system, choices: SpeakerRole.allCases.filter { $0 != roles.mic })
             } header: {
                 Text("Speaker labels")
             } footer: {
-                Text("Each transcript line starts with one of these.").foregroundStyle(.secondary)
+                Text("Each transcript line starts with one of these. They are roles, so a name can't get in that way.")
+                    .foregroundStyle(.secondary)
             }
             Section("Language") {
                 Picker("Transcribe in", selection: $language) {
@@ -101,20 +101,14 @@ struct SettingsView: View {
                         Spacer()
                         removeButton
                     }
-                    deidentifyByDefault(modelReady: true)
                     DeidentifyTestView(test: deidentifyTest)
                 case .working(let file, let fraction):
                     ProgressView(value: fraction) { Text(file.isEmpty ? "Setting up…" : "Getting \(file)…") }
-                    // A session stopped meanwhile warns while this is on.
-                    if setup.wasInstalled { deidentifyByDefault(modelReady: false) }
                 case .missing, .failed:
                     if case .failed(let why) = setup.state { Text(why).foregroundStyle(.caution) }
-                    Text("Needs OpenMed's PII model, a one-time 130 MB download from huggingface.co. Nothing from a session is sent.")
+                    Text("Needs OpenMed's PII model, a one-time 130 MB download from huggingface.co. Nothing can be handed off without it. Nothing from a session is sent.")
                         .fixedSize(horizontal: false, vertical: true)
                     Button("Download model") { setup.install() }
-                    // A model that was here and has gone warns while this is on,
-                    // so it must stay where it can be turned off.
-                    if setup.wasInstalled { deidentifyByDefault(modelReady: false) }
                 case .damaged(let why):
                     if let why { Text(why).foregroundStyle(.caution) }
                     Text("The model on this Mac failed its check and isn't being used. Downloading it again replaces it: 130 MB from huggingface.co. Nothing from a session is sent.")
@@ -128,12 +122,11 @@ struct SettingsView: View {
                     if setup.ownCopy, deidentifyTest.isBlocked {
                         Text("Not while a session is being recorded.").font(.caption).foregroundStyle(.secondary)
                     }
-                    deidentifyByDefault(modelReady: false)
                 }
             } header: {
                 Text("De-identification")
             } footer: {
-                Text("Replaces names, phone numbers, dates and similar details with tokens like [FIRST_NAME_1]. Best effort: the model misses things, so read the result before sharing it.")
+                Text("Every transcript is de-identified as its session stops: names, phone numbers, dates and similar details become tokens like [FIRST_NAME_1]. Best effort: the model misses things, so read the result.")
                     .foregroundStyle(.secondary)
             }
             Section {
@@ -157,22 +150,19 @@ struct SettingsView: View {
         }
     }
 
-    /// The setting, and what it does with the model as it is now.
-    @ViewBuilder private func deidentifyByDefault(modelReady: Bool) -> some View {
-        Toggle("De-identify by default", isOn: $deidentify)
-        Text(modelReady
-             ? deidentify ? "Each transcript is de-identified as the session stops."
-                 : "A transcript keeps its names until you choose De-identify above it, and can't be saved until then."
-             : deidentify ? "The model isn't ready, so transcripts keep their names until it is downloaded again."
-                 : "Transcripts keep their names, with no warning, and can't be saved.")
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+    /// The roles as they will be used.
+    private var roles: (mic: SpeakerRole, system: SpeakerRole) { SessionSettings.roles(mic: micLabel, system: systemLabel) }
+
+    private func rolePicker(_ title: String, _ stored: Binding<String>, chosen: SpeakerRole, choices: [SpeakerRole]) -> some View {
+        Picker(title, selection: Binding(get: { chosen }, set: { stored.wrappedValue = $0.rawValue })) {
+            ForEach(choices, id: \.self) { Text($0.rawValue).tag($0) }
+        }
     }
 }
 
 extension SettingsView {
     /// The window as the app opens it, for this session's models.
-    init(session m: SessionModel) { self.init(deidentifyTest: m.deidentifyTest) }
+    init(session m: SessionModel) { self.init(deidentifyTest: m.deidentifyTest, setup: m.setup) }
 }
 
 #Preview("Settings") { SettingsView(session: SessionModel()) }

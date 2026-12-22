@@ -23,7 +23,7 @@ struct ContentView: View {
                 case .handoff: HandoffScreen()
                 case .error(let msg): ErrorScreen(message: msg)
                 case .checks(let checks):
-                    ChecksView(checks: checks, deidentifyTest: m.deidentifyTest,
+                    ChecksView(checks: checks, deidentifyTest: m.deidentifyTest, setup: m.setup,
                                perform: { m.perform($0) }, again: { m.diagnose() }, back: { m.back() })
                 }
             }

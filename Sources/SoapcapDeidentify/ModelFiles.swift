@@ -96,7 +96,7 @@ public enum ModelCheckError: Error, LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .missing: "The de-identification model isn't on this Mac."
-        case .damaged: "The de-identification model on this Mac failed its check, so it wasn't used. In Settings, choose Download again."
+        case .damaged: "The de-identification model on this Mac failed its check, so it wasn't used. Download it again."
         }
     }
 }

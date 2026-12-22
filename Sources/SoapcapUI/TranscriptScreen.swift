@@ -1,51 +1,50 @@
 import SwiftUI
 
-/// The transcript once the session has stopped, with De-identify or Save
-/// transcript above it.
+/// The transcript once the session has stopped: what couldn't be done with
+/// it, what was said, and the way on to handing it off.
 struct TranscriptScreen: View {
     @EnvironmentObject var m: SessionModel
-    /// Whether the panel that saves the transcript is up, and what went
-    /// wrong if a save failed.
-    @State private var savesTranscript = false
-    @State private var saveFailed = false
-    @State private var saveFailure = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Transcript").font(.headline)
-                Spacer()
-                // The one thing the app ever writes to disk, and only a
-                // transcript that de-identifying has been over: until then,
-                // the button in its place is the way to have that done.
-                if m.transcriptIsDeidentified {
-                    Button("Save transcript…") { savesTranscript = true }
-                        .controlSize(.small)
-                        .help("Save the de-identified transcript as a text file, wherever you choose")
-                } else if m.canDeidentify {
-                    Button("De-identify") { m.deidentify() }
-                        .controlSize(.small)
-                        .help("Replace names and other identifying details with tokens. Then the transcript can be saved.")
-                }
+            Text("Transcript").font(.headline)
+            if let blocked = m.blocked {
+                BlockedBanner(why: blocked.why, fix: blocked.fix, setup: m.setup) { m.fixDeidentify() }
             }
-            WarningBanner(text: m.warning)
             TranscriptView(text: m.transcript, times: m.lineTimes, pauses: m.pauses)
+            if let summary = m.summary { Text(summary).font(.caption).foregroundStyle(.secondary) }
             if !m.notice.isEmpty { Text(m.notice).font(.caption).foregroundStyle(.caution) }
             HStack {
+                if m.removal != nil {
+                    Button("Hand off") { m.go(to: .handoff) }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                }
                 Spacer()
                 LeaveButton(m: m)
             }
         }
-        .fileExporter(isPresented: $savesTranscript, document: m.transcriptFile, contentType: .plainText,
-                      defaultFilename: TranscriptFile.name) { result in
-            // Closing the panel without saving is not a failure.
-            if case .failure(let error) = result, (error as? CocoaError)?.code != .userCancelled {
-                saveFailure = error.localizedDescription
-                saveFailed = true
+    }
+}
+
+/// Over a transcript that still has its names in it: why, and the button
+/// that puts it right.
+private struct BlockedBanner: View {
+    let why: String
+    let fix: String?
+    @ObservedObject var setup: ModelSetup
+    let perform: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Label(why, systemImage: "exclamationmark.triangle.fill")
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if case .working(_, let fraction) = setup.state {
+                ProgressView(value: fraction).frame(width: 80)
             }
+            if let fix { Button(fix, action: perform) }
         }
-        .alert("The transcript was not saved", isPresented: $saveFailed) {} message: {
-            Text(saveFailure)
-        }
+        .foregroundStyle(.white)
+        .padding(8)
+        .background(.red, in: RoundedRectangle(cornerRadius: 6))
     }
 }

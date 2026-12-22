@@ -18,8 +18,8 @@ struct Checkup {
 
     /// Everything the app looks at: its own permissions and speech
     /// recognition, and de-identification.
-    static func everything(settings: SessionSettings) -> () async -> [Check] {
-        { await Readiness.checks(locale: settings.locale) + [await ModelSetup.shared.check()] }
+    static func everything(settings: SessionSettings, setup: ModelSetup) -> () async -> [Check] {
+        { await Readiness.checks(locale: settings.locale) + [await setup.check()] }
     }
 
     /// Does what a button stands for. macOS answers a permission question
@@ -32,8 +32,8 @@ struct Checkup {
             Task { await fixer.askForMicrophone(); recheck() }
         case .askForCallAudio:
             Task { await fixer.askForCallAudio(); recheck() }
-        case .showSettings:
-            break       // the window opens its own Settings
+        case .downloadModel:
+            break       // the session downloads it
         }
     }
 }

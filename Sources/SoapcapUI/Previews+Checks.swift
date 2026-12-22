@@ -12,7 +12,10 @@ private let ready = [Check("Microphone", .ok, "Relay can hear your side."),
 }
 
 #Preview("Checks, de-identify model damaged") {
-    sampleScreen { $0.phase = .checks(ready + [ModelSetup.check(state: .damaged(nil))]) }
+    sampleScreen {
+        $0.setup.show(.damaged(nil))
+        $0.phase = .checks(ready + [ModelSetup.check(state: .damaged(nil))])
+    }
 }
 
 /// The Test under the De-identify line shows only where the model is installed.
@@ -25,6 +28,7 @@ private let ready = [Check("Microphone", .ok, "Relay can hear your side."),
 
 #Preview("Checks, first run") {
     sampleScreen {
+        $0.setup.show(.missing)
         $0.phase = .checks([
             Check("Microphone", .warning, "Needed to hear your side. macOS will ask whether Relay may use the microphone; choose Allow.",
                   fix: .init(label: "Allow the microphone", action: .askForMicrophone)),

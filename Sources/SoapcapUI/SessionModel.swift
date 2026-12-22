@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SoapcapCapture
 import SoapcapCore
 import SoapcapDeidentify
@@ -33,67 +34,67 @@ final class SessionModel: ObservableObject {
     /// The step the session has reached, or has been taken back to. It
     /// follows the screen, and runs ahead of it while a step's work is done.
     @Published private(set) var stage: Stage = .record
-    @Published var transcript = ""
+    /// What was heard, held only until de-identifying has been over it.
+    @Published var heard = ""
+    /// The transcript once de-identified, and what has been taken out of it
+    /// by hand since. Nil until then: there is nothing to hand off.
+    @Published var removal: Removal?
+    /// The transcript as it stands: de-identified once it has been, and
+    /// until then as it was heard.
+    var transcript: String { removal?.transcript.text ?? heard }
     /// When each line of the transcript began, in seconds of the session heard.
     @Published var lineTimes: [Int] = []
     /// Each pause in the session: where it fell and how long it lasted.
     @Published var pauses: [SessionPause] = []
-    /// Whether the transcript on hand was de-identified, and that step
-    /// succeeded. Only then is saving it to a file offered.
-    @Published var transcriptIsDeidentified = false
-    /// Whether de-identifying the transcript replaced any name.
-    @Published var transcriptNamesFound = true
-    /// The transcript once de-identified, and what has been taken out of it
-    /// by hand since. Nil until then: there is nothing to hand off.
-    @Published var removal: Removal?
-    /// The side nothing was heard from, if there was one.
-    @Published private(set) var silentSide: SpeakerRole?
-    /// Where Copy and open takes the text.
-    @Published var service = AIService.chatGPT
-    /// Whether de-identifying was asked for in this session, chosen or by
-    /// default. From then on, a transcript that still has names in it says so.
-    @Published var deidentifyWanted = false
+    /// Whether de-identifying can be done, as of the last look.
+    @Published private(set) var availability = ModelAvailability.ready
     /// Why the last attempt at de-identifying failed.
     @Published var deidentifyError = ""
-    /// Whether De-identify was chosen in this session, rather than done, or
-    /// wanted, as it stopped. Only a wish that came from the setting follows it.
-    private var deidentifyChosen = false
-    /// Whether De-identify by default was on, as last seen.
-    private var deidentifiesByDefault: Bool
-    /// Whether de-identifying is under way: a change to the setting waits.
-    private var deidentifyRunning = false
-    /// What stands under the transcript.
-    @Published var notes: [String] = []
+    /// The side nothing was heard from, if there was one.
+    @Published private(set) var silentSide: SpeakerRole?
+    /// Says that one side was never heard, if so.
+    @Published var oneSidedNotice = ""
+    /// Where Copy and open takes the text.
+    @Published var service = AIService.chatGPT
 
-    /// What stands under the transcript. Under a de-identified one, it also
-    /// says when no name was found in it. Under one that isn't, with no
-    /// banner over it, it says when the model failed its check, which is why
-    /// De-identify isn't offered.
-    var notice: String {
-        (notes + [noNamesFound ? "No names were found. If anyone was named in this session, the name is still in the transcript: read it through." : "",
-                  modelIsDamaged && !transcriptIsDeidentified && !deidentifyWanted ? ModelAvailability.damaged.trouble : ""])
-            .filter { !$0.isEmpty }.joined(separator: "\n")
+    /// Why the transcript on hand can't be handed off, and the button that
+    /// puts it right if one can. Nil once it has been de-identified.
+    var blocked: (why: String, fix: String?)? {
+        guard removal == nil else { return nil }
+        let (why, fix) = switch availability {
+        case .ready: (deidentifyError, Optional("Try again"))
+        case .unready(let why, let fix): (why, fix)
+        }
+        return ("Not de-identified, so it can't be handed off. \(why)", fix)
+    }
+
+    /// What the model replaced and what has been removed since, under a
+    /// de-identified transcript.
+    var summary: String? {
+        guard let removal else { return nil }
+        let replaced = removal.transcript.summary, removed = removal.removedCount
+        return "\(replaced.prefix(1).uppercased())\(replaced.dropFirst())\(removed > 0 ? ", and \(removed) more by you" : ""). "
+            + "Best effort: read it through before you hand it off."
     }
 
     /// A de-identified transcript long enough that having no names in it is
     /// unlikely, in which none was found: one may have been missed.
     var noNamesFound: Bool {
-        transcriptIsDeidentified && !transcriptNamesFound && Self.words(transcript) >= Transcript.shortWords
+        guard let transcript = removal?.transcript else { return false }
+        return !transcript.namesFound && Self.words(transcript.text) >= Transcript.shortWords
+    }
+
+    /// What to take care over, under the transcript.
+    var notice: String {
+        [oneSidedNotice,
+         noNamesFound ? "No names were found. If anyone was named in this session, the name is still in the transcript: read it through." : ""]
+            .filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
     /// The words said, speaker labels aside. Times are kept apart from the
     /// transcript, so none are counted.
     static func words(_ transcript: String) -> Int {
         LabeledText(transcript, kind: .transcript).body.split(whereSeparator: \.isWhitespace).count
-    }
-
-    /// The banner over the transcript. Set while de-identifying was asked
-    /// for and it still has names in it, until it is de-identified or the
-    /// session ends.
-    var warning: String {
-        guard deidentifyWanted, !transcriptIsDeidentified else { return "" }
-        return ["Not de-identified. This transcript still contains names and other identifying details.",
-                modelTrouble.isEmpty ? deidentifyError : modelTrouble].filter { !$0.isEmpty }.joined(separator: "\n")
     }
     @Published var elapsed = 0      // seconds recorded; stands still while paused
     @Published var liveLines: [LiveLine] = []
@@ -104,13 +105,6 @@ final class SessionModel: ObservableObject {
     /// the checks were gathered: when the app opened, or whenever Check was
     /// last chosen.
     @Published var needsAttention = false
-    /// Whether the de-identification model can be used, so De-identify is offered.
-    @Published private(set) var canDeidentify = false
-    /// Why a model that was set up here can't be used now, as of the last
-    /// look: the banner says so for as long as it lasts.
-    @Published var modelTrouble = ""
-    /// Whether the model failed its check, as of the last look.
-    @Published var modelIsDamaged = false
     let settings: SessionSettings
     /// The labels this session was recorded with; Settings may change mid-session.
     private var labels = (mic: "", system: "")
@@ -128,6 +122,7 @@ final class SessionModel: ObservableObject {
     private var timer: Timer?
     /// Bumped by newSession() so work that finishes afterwards is ignored.
     private var generation = 0
+    private var setupWatch: AnyCancellable?
 
     /// `pasteboard` is where the hand-off text is copied. Tests give one of
     /// their own: the real one belongs to whoever is at the Mac.
@@ -144,58 +139,63 @@ final class SessionModel: ObservableObject {
         self.setup = setup ?? .shared
         self.launcher = launcher
         deidentifyTest = DeidentifyTest(deidentifying: self.deidentifying)
-        checkup = Checkup(gather: checks ?? Checkup.everything(settings: settings), fixer: fixer)
+        checkup = Checkup(gather: checks ?? Checkup.everything(settings: settings, setup: self.setup), fixer: fixer)
         format = settings.format
-        deidentifiesByDefault = settings.deidentify
         refreshDeidentify()
-    }
-
-    /// Looks at the model again: call when it may have been installed,
-    /// removed or found faulty since the last look. One that reads as never
-    /// set up, as when a first download fails, raises no banner as a session
-    /// stops: one the setting raised goes.
-    @discardableResult func refreshDeidentify() -> ModelAvailability {
-        let availability = deidentifying.refresh()
-        canDeidentify = availability == .ready
-        modelTrouble = availability.trouble
-        modelIsDamaged = availability == .damaged
-        if availability == .notSetUp, !deidentifyRunning, wishFollowsSetting { deidentifyWanted = false; deidentifyError = "" }
-        return availability
-    }
-
-    /// Whether the wish to de-identify, if any, came from the setting: a
-    /// transcript on hand that isn't de-identified, and De-identify not chosen.
-    private var wishFollowsSetting: Bool { !transcript.isEmpty && !transcriptIsDeidentified && !deidentifyChosen }
-
-    /// Takes on a change to De-identify by default; call whenever the
-    /// settings may have changed. While the session has a transcript that
-    /// isn't de-identified, and De-identify wasn't chosen, the banner shows
-    /// or goes as if the session had stopped with the setting as it is now.
-    /// Nothing is run: a setting never starts work on a session's text. A
-    /// change while de-identifying is taken on after it.
-    func deidentifySettingChanged() {
-        guard !deidentifyRunning, settings.deidentify != deidentifiesByDefault else { return }
-        deidentifiesByDefault = settings.deidentify
-        guard wishFollowsSetting else { return }
-        deidentifyError = ""
-        deidentifyWanted = deidentifiesByDefault && refreshDeidentify() != .notSetUp
-    }
-
-    /// Replaces identifying text, or keeps why it couldn't and returns nil:
-    /// the session's text is kept, but never shown as if it had been checked.
-    private func deidentified(_ text: String) async -> Deidentified? {
-        do { return try await deidentifying.deidentify(text, kind: .transcript) } catch {
-            // A model whose files failed their check is not offered again,
-            // and its state, which outlasts this attempt, says why.
-            deidentifyError = error is ModelCheckError ? "" : error.localizedDescription
-            refreshDeidentify()
-            return nil
+        // Downloaded, removed or found faulty. After the hop, since this
+        // fires before the change.
+        setupWatch = self.setup.$state.dropFirst().sink { [weak self] _ in
+            Task { @MainActor in self?.modelChanged() }
         }
+    }
+
+    private func modelChanged() {
+        refreshDeidentify()
+        // The checks screen shows what was found: it is out of date.
+        if case .checks = phase, setup.state == .ready { diagnose() }
+    }
+
+    /// Looks at the model again. A transcript that was waiting for it is
+    /// de-identified as soon as it can be.
+    func refreshDeidentify() {
+        availability = deidentifying.refresh()
+        if deidentifyError.isEmpty { deidentify() }
+    }
+
+    /// Replaces names and other identifying details in the transcript. Run
+    /// for every session: as it stops, or once a missing model has arrived.
+    /// One that can't be done leaves the transcript as it was heard.
+    func deidentify() {
+        guard phase == .transcript, removal == nil, availability == .ready else { return }
+        let gen = generation, text = heard
+        deidentifyError = ""
+        phase = .working("De-identifying the transcript…")
+        Task {
+            do {
+                let done = try await deidentifying.transcript(text)
+                guard gen == generation else { return }
+                removal = Removal(done)
+                heard = ""
+            } catch {
+                guard gen == generation else { return }
+                // A model whose files failed their check says so itself.
+                if !(error is ModelCheckError) {
+                    deidentifyError = "The de-identification model couldn't be run. \(error.localizedDescription)"
+                }
+                refreshDeidentify()
+            }
+            phase = .transcript
+        }
+    }
+
+    /// The banner's button: runs the model again, or downloads it.
+    func fixDeidentify() {
+        if availability == .ready { deidentify() } else { setup.install() }
     }
 
     func start() {
         guard phase == .idle else { return }
-        notes = []; liveLines = []; stopwatch = Stopwatch(); elapsed = 0
+        liveLines = []; stopwatch = Stopwatch(); elapsed = 0
         phase = .working("Starting…")
         labels = (settings.micLabel, settings.systemLabel)
         let locale = settings.locale, echoCancellation = settings.echoCancellation
@@ -285,55 +285,19 @@ final class SessionModel: ObservableObject {
 
     private func finalize(_ segments: [Segment]) {
         let turns = Transcript.turns(segments, mic: labels.mic, system: labels.system)
-        transcript = Transcript.render(turns)
+        heard = Transcript.render(turns)
         lineTimes = turns.map { Int($0.start) }
-        guard !transcript.isEmpty else {
+        guard !heard.isEmpty else {
             phase = .error("No speech was captured.\n\nUse Check permissions to see whether Relay can use the microphone and hear the call.")
             return
         }
-        notes = Transcript.oneSidedNotice(segments, mic: labels.mic, system: labels.system).map { [$0] } ?? []
+        let spoke = Set(turns.map(\.speaker))
+        silentSide = [labels.system, labels.mic].first { !spoke.contains($0) }.flatMap(SpeakerRole.init)
+        oneSidedNotice = Transcript.oneSidedNotice(segments, mic: labels.mic, system: labels.system)
+            ?? (silentSide == nil ? "" : "Heard the other party (\(labels.system)) but nothing from your side (\(labels.mic)). "
+                    + "Use Check to see whether Relay can use the microphone.")
         phase = .transcript
-        let availability = refreshDeidentify()
-        deidentifiesByDefault = settings.deidentify
-        guard deidentifiesByDefault else { return }
-        switch availability {
-        case .ready: deidentify(chosen: false)
-        case .damaged, .unusable: deidentifyWanted = true         // the banner says why
-        case .notSetUp: break
-        }
-    }
-
-    /// Replaces names and other identifying details in the transcript. Done
-    /// as the session stops when Settings says so, and otherwise when chosen.
-    func deidentify(chosen: Bool = true) {
-        guard phase == .transcript, canDeidentify, !transcriptIsDeidentified else { return }
-        let gen = generation
-        deidentifyWanted = true
-        if chosen { deidentifyChosen = true }
-        deidentifyError = ""
-        deidentifyRunning = true
-        phase = .working("De-identifying the transcript…")
-        Task {
-            // A change to the setting meanwhile is taken on once this is done.
-            defer { if gen == generation { deidentifyRunning = false; deidentifySettingChanged() } }
-            let done = await deidentified(transcript)
-            guard gen == generation else { return }
-            if let done {
-                transcript = done.text
-                transcriptIsDeidentified = true
-                transcriptNamesFound = done.namesFound
-                notes.append("Transcript: \(done.summary)")
-            }
-            phase = .transcript
-        }
-    }
-
-    /// The transcript as a text file, for Save transcript. Whether names
-    /// were found is passed on here, not left to the file's default.
-    var transcriptFile: TranscriptFile {
-        TranscriptFile(transcript: transcript, times: lineTimes, pauses: pauses,
-                       about: SessionLine.line(minutes: elapsed / 60),
-                       noNamesFound: noNamesFound)
+        refreshDeidentify()
     }
 
     /// Whether leaving the session now would lose something: its transcript.
@@ -351,11 +315,16 @@ final class SessionModel: ObservableObject {
     /// Whether a step in the bar can be clicked: back to the transcript from
     /// Hand off. Recording can't be gone back to.
     func canGo(to step: Stage) -> Bool {
-        step == .transcript && phase == .handoff
+        switch step {
+        case .record: false
+        case .transcript: phase == .handoff
+        case .handoff: phase == .transcript && removal != nil
+        }
     }
 
     func go(to step: Stage) {
-        if canGo(to: step) { phase = .transcript }
+        guard canGo(to: step) else { return }
+        phase = step == .handoff ? .handoff : .transcript
     }
 
     /// Leaves an error or the checks for the session as it stood: its
@@ -363,11 +332,15 @@ final class SessionModel: ObservableObject {
     func back() {
         guard !transcript.isEmpty else { return newSession() }
         phase = stage == .handoff ? .handoff : .transcript
+        refreshDeidentify()
     }
 
     /// The exact text to hand over, in the chosen format. Nil until the
     /// transcript is de-identified.
-    var handoffText: HandoffText? { nil }
+    var handoffText: HandoffText? {
+        removal.map { HandoffText(format: NoteFormat(rawValue: format) ?? .soap, transcript: $0.transcript,
+                                  minutes: elapsed / 60, silent: silentSide) }
+    }
 
     /// Writes the hand-off text to the file the clinician chose: the one way
     /// anything of a session gets onto the disk.
@@ -388,19 +361,20 @@ final class SessionModel: ObservableObject {
     typealias Fixer = Checkup.Fixer
 
     /// Looks the Mac over as the app opens. On a first launch, or after a
-    /// permission was taken away, the checks screen is the place to start.
+    /// permission or the model went, the checks screen is the place to start.
     /// Anything else in the way is left for the Ready screen to point at.
     func setUpIfNeeded() {
         Task {
             let checks = await checkup.gather()
             needsAttention = checks.needAttention
-            if checks.lackPermission, phase == .idle { phase = .checks(checks) }
+            if checks.needSetUp, phase == .idle { phase = .checks(checks) }
         }
     }
 
     /// Does what a button on the checks screen stands for, then checks again
     /// where the answer changes what the screen says.
     func perform(_ action: Check.Fix.Action) {
+        if action == .downloadModel { return setup.install() }
         checkup.perform(action) { [weak self] in self?.diagnose() }
     }
 
@@ -410,9 +384,8 @@ final class SessionModel: ObservableObject {
         stopwatch = Stopwatch()
         if let capture { Task { _ = await capture.stop() } }
         capture = nil
-        liveLines = []; transcript = ""; lineTimes = []; pauses = []; notes = []
-        transcriptIsDeidentified = false; transcriptNamesFound = true; deidentifyWanted = false; deidentifyError = ""
-        deidentifyChosen = false; deidentifyRunning = false
+        liveLines = []; heard = ""; removal = nil; lineTimes = []; pauses = []
+        silentSide = nil; oneSidedNotice = ""; deidentifyError = ""
         phase = .idle
         refreshDeidentify()
     }

@@ -11,7 +11,8 @@ public enum SpanFilter {
     /// becoming "haven'[NAME]", never a whole identifier). A span that took
     /// in the sentence's full stop or comma ("Mary." in "It's Mary. Mary.")
     /// gives it back: replacing it would eat the punctuation, and a repeat
-    /// of the name without it would go unnoticed.
+    /// of the name without it would go unnoticed. A role word ("my
+    /// therapist") is nobody's occupation, so it stays.
     public static func usable(_ spans: [Span], in text: String) -> [Span] {
         spans.compactMap { span -> Span? in
             var end = span.range.upperBound
@@ -19,6 +20,7 @@ public enum SpanFilter {
                 end = text.index(before: end)
             }
             let trimmed = Span(span.range.lowerBound..<end, span.label, confidence: span.confidence)
+            if span.label == "OCCUPATION", SpeakerRole.isRoleWord(text[trimmed.range]) { return nil }
             return !kept.contains(span.label) && text[trimmed.range].unicodeScalars.count > 1 ? trimmed : nil
         }
     }

@@ -41,7 +41,6 @@ final class DeidentifyTestTests: XCTestCase {
 
     func testAProblemLeavesDeidentifyAvailableAndNoTestRunsWhileRecording() async {
         let settings = SessionSettings(defaults: MemoryDefaults())
-        settings.deidentify = false
         let scratch = NSPasteboard.withUniqueName()
         defer { scratch.releaseGlobally() }
         let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture(hello) }, settings: settings,
@@ -49,7 +48,7 @@ final class DeidentifyTestTests: XCTestCase {
         m.deidentifyTest.start()
         await waitFor("a verdict") { m.deidentifyTest.state != .running }
         XCTAssertEqual(m.deidentifyTest.state, .missedName)      // the stand-in only replaces "Bob"
-        XCTAssertTrue(m.canDeidentify)
+        XCTAssertEqual(m.availability, .ready)
         m.start()
         await waitFor("recording") { m.phase == .recording }
         XCTAssertFalse(m.deidentifyTest.canStart)

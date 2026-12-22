@@ -13,8 +13,8 @@ public struct Check: Equatable, Sendable, Identifiable {
             case askForMicrophone
             /// Has macOS ask to hear the call, and reports the answer.
             case askForCallAudio
-            /// Opens this app's own Settings window.
-            case showSettings
+            /// Downloads the de-identification model.
+            case downloadModel
         }
 
         public var label: String
@@ -50,6 +50,12 @@ extension Sequence<Check> {
     /// no session to be had.
     public var lackPermission: Bool {
         contains { Check.permissions.contains($0.title) && $0.status != .ok }
+    }
+
+    /// Whether the setup screen is the place to start: a permission is still
+    /// to be given, or the model still to be downloaded.
+    public var needSetUp: Bool {
+        lackPermission || contains { $0.fix?.action == .downloadModel }
     }
 
     /// Whether something stands in the way of a session: a permission still

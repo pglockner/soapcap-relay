@@ -13,8 +13,10 @@ enum Prompts {
         return Bundle.module.resourceURL!.appendingPathComponent("prompts")
     }()
 
-    static func instructions(for format: NoteFormat) throws -> String {
-        try String(contentsOf: directory.appendingPathComponent("\(format.rawValue).md"), encoding: .utf8)
-            .trimmingCharacters(in: .newlines)
+    static func instructions(for format: NoteFormat) -> String {
+        let file = directory.appendingPathComponent("\(format.rawValue).md")
+        // Part of the app: without it there is nothing to run.
+        guard let text = try? String(contentsOf: file, encoding: .utf8) else { fatalError("\(file.lastPathComponent) is missing from the app") }
+        return text.trimmingCharacters(in: .newlines)
     }
 }

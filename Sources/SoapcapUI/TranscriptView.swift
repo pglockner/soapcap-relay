@@ -13,7 +13,16 @@ struct TranscriptView: View {
         if let index = MinuteIndex(text: text, times: times, pauses: pauses) {
             MinuteBlocks(index: index)
         } else {
-            ReadingText(text: text)
+            // Times that don't match the lines: the lines alone.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(text.split(separator: "\n").enumerated()), id: \.offset) {
+                        TurnLine(line: String($0.element)).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            .contentMargins(8, for: .scrollContent)
+            .readingBox()
         }
     }
 }
@@ -58,7 +67,7 @@ private struct MinuteBlocks: View {
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                                 ForEach(block.lines.indices, id: \.self) { line in
-                                    TurnLine(line: block.lines[line]).textSelection(.enabled)
+                                    TurnLine(line: block.lines[line])
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                             }

@@ -33,13 +33,13 @@ final class FakeCapture: Capturing {
 let hello = [Segment(speaker: "Therapist", start: 0, end: 1, id: 1, text: "hi Bob"),
              Segment(speaker: "Client", start: 2, end: 3, id: 1, text: "hello")]
 
-/// Scripted de-identifying: replaces "Bob", and records what kind of text it was given.
+/// Scripted de-identifying: replaces "Bob", and records what it was given.
 @MainActor final class FakeDeidentifier: Deidentifying {
     var availability = ModelAvailability.ready
     var error: Error?
     var kinds: [LabeledText.Kind] = []
-    /// What it says it found; "Bob" is replaced either way.
-    var namesFound = true
+    /// How many transcripts it was given.
+    var transcripts = 0
     /// While set, each call waits here until `release()`.
     var holds = false
     private(set) var held: CheckedContinuation<Void, Never>?
@@ -56,8 +56,15 @@ let hello = [Segment(speaker: "Therapist", start: 0, end: 1, id: 1, text: "hi Bo
         kinds.append(kind)
         if holds { await withCheckedContinuation { held = $0 } }
         if let error { throw error }
-        return Deidentified(text: text.replacingOccurrences(of: "Bob", with: "[FIRST_NAME_1]"), summary: "1 identifying detail replaced (first name)",
-                            namesFound: namesFound)
+        return Deidentified(text: text.replacingOccurrences(of: "Bob", with: "[FIRST_NAME_1]"), summary: "1 identifying detail replaced (first name)")
+    }
+
+    func transcript(_ text: String) async throws -> DeidentifiedTranscript {
+        transcripts += 1
+        if holds { await withCheckedContinuation { held = $0 } }
+        if let error { throw error }
+        // A real one, since nothing else can make one.
+        return try await Deidentifier(detector: ScriptedDetector(words: ["Bob": "FIRST_NAME"])).transcript(text)
     }
 }
 

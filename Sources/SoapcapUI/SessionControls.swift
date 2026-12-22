@@ -33,18 +33,3 @@ struct LeaveButton: View {
     }
 }
 
-/// Shown above text that was meant to be de-identified and was not; nothing
-/// when `text` is empty.
-struct WarningBanner: View {
-    let text: String
-
-    var body: some View {
-        if !text.isEmpty {
-            Label(text, systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.white)
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.red, in: RoundedRectangle(cornerRadius: 6))
-        }
-    }
-}

@@ -3,36 +3,22 @@ import SoapcapCore
 import SoapcapDeidentify
 import SoapcapPII
 
-/// Whether de-identifying can be offered now, and if not, whether there is
-/// anything to say about it.
+/// Whether de-identifying can be done now.
 enum ModelAvailability: Equatable {
     case ready
-    /// Never set up on this Mac, or removed: nothing to say.
-    case notSetUp
-    /// On this Mac, and failed its check: some of its files are missing,
-    /// or one isn't the file that was tested.
-    case damaged
-    /// Set up here once and gone, or still downloading: why, for the banner.
-    case unusable(String)
-
-    /// Why, or nothing.
-    var trouble: String {
-        switch self {
-        case .damaged: ModelCheckError.damaged(file: "").localizedDescription
-        case .unusable(let why): why
-        case .ready, .notSetUp: ""
-        }
-    }
+    /// Why not, and the button that puts it right, if one can.
+    case unready(why: String, fix: String?)
 }
 
 /// What the session needs from de-identifying; `ModelDeidentifying` in the
 /// app, a scripted stand-in in tests.
 @MainActor protocol Deidentifying: AnyObject {
-    /// Looks at the model again, quickly: whether de-identifying can be
-    /// offered, and if not, why.
+    /// Looks at the model again, quickly.
     func refresh() -> ModelAvailability
     /// Throws rather than hand back text it could not check.
     func deidentify(_ text: String, kind: LabeledText.Kind) async throws -> Deidentified
+    /// The same for a session's transcript.
+    func transcript(_ text: String) async throws -> DeidentifiedTranscript
 }
 
 /// De-identifies with the on-device model, loaded on first use and kept
@@ -59,24 +45,34 @@ enum ModelAvailability: Equatable {
         return availability
     }
 
-    /// A model that fails its check says so whenever it is wanted. One that
-    /// is missing says so only if it was installed: otherwise, by default,
-    /// everyone who never downloaded it would be told. One downloading says
-    /// so: once it is done, De-identify is offered, and nothing runs by itself.
     static func availability(_ state: ModelSetup.State, wasInstalled: Bool) -> ModelAvailability {
         switch state {
-        case .ready: .ready
-        case .damaged: .damaged
-        case .missing, .failed:
-            wasInstalled ? .unusable("The de-identification model is no longer on this Mac. In Settings, download it again, or turn off De-identify by default.")
-                : .notSetUp
-        case .working: .unusable("The de-identification model is still downloading. When it is done, choose De-identify.")
+        case .ready:
+            .ready
+        case .damaged(let why):
+            .unready(why: ["The de-identification model on this Mac failed its check.", why].compactMap { $0 }.joined(separator: " "),
+                     fix: "Download again")
+        case .missing:
+            .unready(why: "The de-identification model \(wasInstalled ? "is no longer" : "isn't") on this Mac.", fix: "Download model")
+        case .failed(let why):
+            .unready(why: "The de-identification model couldn't be downloaded. \(why)", fix: "Download model")
+        case .working:
+            .unready(why: "The de-identification model is downloading. The transcript is de-identified when it arrives.", fix: nil)
         }
     }
 
     func deidentify(_ text: String, kind: LabeledText.Kind) async throws -> Deidentified {
+        try await noting { try await Deidentifier(detector: detector).deidentify(text, kind: kind) }
+    }
+
+    func transcript(_ text: String) async throws -> DeidentifiedTranscript {
+        try await noting { try await Deidentifier(detector: detector).transcript(text) }
+    }
+
+    /// Passes on to the setup what a failed attempt showed about the files.
+    private func noting<Result: Sendable>(_ work: () async throws -> Result) async throws -> Result {
         do {
-            return try await Deidentifier(detector: detector).deidentify(text, kind: kind)
+            return try await work()
         } catch let error as ModelCheckError {
             setup.found(error)
             throw error
@@ -221,18 +217,24 @@ enum ModelAvailability: Equatable {
     /// For previews.
     func show(_ state: State) { self.state = state }
 
-    /// The line on the checks screen. A damaged model fails, so the Ready
-    /// screen points at it; one not set up is optional.
+    /// The line on the checks screen. Nothing can be handed off without the
+    /// model, so not having it is a failure.
     static func check(state: State) -> Check {
-        switch state {
+        let download = Check.Fix(label: "Download model", action: .downloadModel)
+        return switch state {
         case .ready:
             Check("De-identify", .ok, "The model is installed.")
-        case .damaged:
-            Check("De-identify", .failed, "The model on this Mac failed its check. Download it again in Settings.",
-                  fix: Check.Fix(label: "Open Settings", action: .showSettings))
-        case .missing, .failed, .working:
-            Check("De-identify", .warning, "Optional and not set up. The model is a 130 MB download in Settings.",
-                  fix: Check.Fix(label: "Open Settings", action: .showSettings))
+        case .damaged(let why):
+            Check("De-identify", .failed,
+                  ["The model on this Mac failed its check. Downloading it again replaces it.", why].compactMap { $0 }.joined(separator: " "),
+                  fix: Check.Fix(label: "Download again", action: .downloadModel))
+        case .missing:
+            Check("De-identify", .failed, "Needed before anything can be handed off. A one-time 130 MB download from huggingface.co; nothing from a session is sent.",
+                  fix: download)
+        case .failed(let why):
+            Check("De-identify", .failed, "The model couldn't be downloaded. \(why)", fix: download)
+        case .working:
+            Check("De-identify", .warning, "Downloading the model…")
         }
     }
 }

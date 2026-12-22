@@ -41,31 +41,56 @@ Relay has no note model: the note is written in the clinician's own AI service.
 - `SessionModelTests.testAModelRemovedWhileDeidentifyingLeavesTheNoteWarned`: there is no note to warn about
 - `UninstallerTests.testAfterAnUpgradeARetiredModelAndRetiredSettingsGoAndTheRestStays`: Relay is new and retires nothing from an earlier version
 
+## Gone: every transcript is de-identified
+
+De-identify by default, the De-identify button and Save transcript are gone.
+
+- `SessionModelTests.testDeidentifyIsOfferedOnceTheModelIsInstalled`: there is no De-identify button to offer
+- `SessionModelTests.testWithoutDeidentifyNothingIsRedacted`: there is no way round de-identifying
+- `SessionModelTests.testByDefaultTheTranscriptIsDeidentifiedAsTheSessionStops`: testDeidentifyRunsOnTheTranscriptAndThenTheNote now covers this
+- `SessionModelTests.testAModelThatWasNeverInstalledOrIsNotWantedSaysNothing`: every transcript is de-identified, so a missing model is always said
+- `SessionModelTests.testWithTheSettingOffADamagedModelSaysWhyDeidentifyIsNotOffered`: there is no setting
+- `SessionModelTests.testAFirstDownloadThatFailsTakesDownTheBannerItsSessionRaised`: the banner now stays until de-identified; testADownloadThatFailsSaysWhyAndCanBeTriedAgain covers the failed download
+- `SessionModelTests.testABannerTheUserCausedStaysWhenTheModelReadsAsNeverSetUp`: the banner always stays until de-identified
+- `SessionModelTests.testTurningTheSettingOffTakesDownTheBannerItRaised`: there is no setting
+- `SessionModelTests.testAfterAFailureAtStopTurningTheSettingOffOffersDeidentify`: there is no setting
+- `SessionModelTests.testTurningTheSettingOnShowsTheBannerAndRunsNothing`: there is no setting
+- `SessionModelTests.testAnotherSettingChangingLeavesTheSessionAsItIs`: there is no setting
+- `SessionModelTests.testABannerTheSettingDidNotRaiseStays`: there is no setting
+- `SessionModelTests.testAChangeWhileDeidentifyingIsTakenOnAfterIt`: there is no setting
+- `SessionModelTests.testALongTranscriptWithNoNameFoundSaysSoAndSoDoesItsFile`: there is no transcript file; testALongTranscriptWithNoNameFoundSaysSo covers the notice
+- `TranscriptFileTests`: Save as text writes the hand-off text instead of a transcript file
+
 ## Changed
 
-These still test what they did, without the note: no drafting stand-in, no
-note half, and no note model in settings, checks, reports or folders.
+These still test what they did, without the note (no drafting stand-in, no
+note half, no note model in settings, checks, reports or folders) and without
+a choice about de-identifying.
 
 - `BetaAndHelpTests.testAProblemReportNamesTheVersionAndKeepsItsTextIntact`: the report names no note model
 - `DeidentifyTestTests.testAProblemLeavesDeidentifyAvailableAndNoTestRunsWhileRecording`: no drafting stand-in
-- `SessionModelTests.testDeidentifyIsOfferedOnceTheModelIsInstalled`: no drafting stand-in
 - `SessionModelTests.testAnInProgressLineIsReplacedUntilItIsFinal`: no drafting stand-in
 - `SessionModelTests.testTheLiveStripKeepsOnlyTheLastLines`: no drafting stand-in
-- `SessionModelTests.testTheStepsFollowASessionAndTheTranscriptCanBeGoneBackTo`: there is no note step
 - `SessionModelTests.testWhatHasNotBeenKeptIsKnownSoThatItCanBeGuarded`: only the transcript can be lost
-- `SessionModelTests.testDeidentifyRunsOnTheTranscriptAndThenTheNote`: only the transcript is de-identified
-- `SessionModelTests.testAFailedDeidentifyKeepsTheTextAndWarnsThatItIsNotChecked`: only the transcript is de-identified
-- `SessionModelTests.testWithoutDeidentifyNothingIsRedacted`: no note half
-- `SessionModelTests.testByDefaultTheTranscriptIsDeidentifiedAsTheSessionStops`: no note half
-- `SessionModelTests.testWithoutTheModelNothingIsDeidentifiedByDefault`: no note half
-- `SessionModelTests.testAModelThatWasInstalledAndHasGoneSaysSoAsTheSessionStops`: no note half
-- `SessionModelTests.testABannerTheSettingDidNotRaiseStays`: no note half
-- `SessionModelTests.testAChangeWhileDeidentifyingIsTakenOnAfterIt`: no note half
 - `SessionModelTests.testACaptureThatCannotStartShowsWhy`: no drafting stand-in
 - `SessionModelTests.testCheckPermissionsShowsTheGatheredChecks`: no drafting stand-in
 - `SessionModelTests.testALaunchWithoutPermissionsStartsOnTheSetupScreen`: the other failed check is not a note model
 - `SessionModelTests.testWhatNeedsAttentionFollowsTheLastCheck`: no drafting stand-in
-- `SessionModelTests.testChosenLabelsAndLanguageReachCaptureTheTranscriptAndTheNote`: no note half
 - `SessionModelTests.testTheFormatIsRememberedForTheNextLaunch`: no drafting stand-in
 - `UninstallerTests.testItRemovesWhatTheAppPutThereAndNothingElse`: the only model is the de-identification one
 - `UninstallerTests.testRemovingTheCacheTakesAllOfItAndNothingElse`: the only model is the de-identification one
+- `SessionModelTests.testStopRendersBothSidesInOrder`: the transcript is de-identified as the session stops
+- `SessionModelTests.testTheStepsFollowASessionAndTheTranscriptCanBeGoneBackTo`: there is no note step, and Hand off opens once de-identified
+- `SessionModelTests.testDeidentifyRunsOnTheTranscriptAndThenTheNote`: it runs by itself, and there is no note
+- `SessionModelTests.testAFailedDeidentifyKeepsTheTextAndWarnsThatItIsNotChecked`: a banner with a Try again button replaces the warning
+- `SessionModelTests.testWithoutTheModelNothingIsDeidentifiedByDefault`: a missing model is now always said
+- `SessionModelTests.testRemoveDeletesTheModelForgetsItAndLetsTheLoadedOneGo`: the banner replaces the warning, and there is no setting
+- `SessionModelTests.testAModelThatWasInstalledAndHasGoneSaysSoAsTheSessionStops`: the banner's button downloads it, and de-identifying follows by itself
+- `SessionModelTests.testAModelWithSomeFilesMissingWarnsAsTheSessionStops`: the banner's wording and its button
+- `SessionModelTests.testAModelThatFailsItsCheckIsNotOfferedAgain`: the banner offers the download instead
+- `SessionModelTests.testAModelStillDownloadingSaysSoAndIsOfferedOnceDone`: the waiting transcript is de-identified by itself
+- `SessionModelTests.testAShortTranscriptWithNoNameFoundDoesNot`: the summary is no longer part of the notice
+- `SessionModelTests.testATranscriptNotDeidentifiedNeverSaysNoNamesWereFound`: there is no setting to turn on
+- `SessionModelTests.testANewSessionForgetsThatTheLastTranscriptCouldBeSaved`: what is saved is now the hand-off text
+- `SessionModelTests.testTheDeidentifyCheckFollowsTheModelFiles`: the model is part of setup, not optional
+- `SessionModelTests.testChosenLabelsAndLanguageReachCaptureTheTranscriptAndTheNote`: labels are chosen roles, and there is no note

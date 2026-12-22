@@ -5,13 +5,15 @@ import SwiftUI
 /// appear.
 struct ReadyScreen: View {
     @EnvironmentObject var m: SessionModel
+    /// Asking whether to record though the model can't take the names out yet.
+    @State private var warns = false
 
     var body: some View {
         VStack(spacing: 16) {
             Spacer()
             SessionClock(title: "Ready for a session", symbol: "microphone", tint: .secondary, elapsed: 0, isWaiting: true)
             HStack {
-                Button("Start session") { m.start() }.keyboardShortcut(.defaultAction)
+                Button("Start session") { start() }.keyboardShortcut(.defaultAction)
                 // Only when the last look over the Mac found something in
                 // the way; the bar's Check is there for the rest of the time.
                 if m.needsAttention {
@@ -35,6 +37,19 @@ struct ReadyScreen: View {
                 }
             }
             .frame(height: LiveStrip.height)
-        }.frame(maxWidth: .infinity)
+        }
+        .frame(maxWidth: .infinity)
+        // It can still be started: a client may be waiting.
+        .alert("The de-identification model isn't ready", isPresented: $warns) {
+            Button("Cancel", role: .cancel) {}
+            Button("Start anyway") { m.start() }
+        } message: {
+            Text("You can record now. The transcript can't be handed off until the model is on this Mac.")
+        }
+    }
+
+    private func start() {
+        m.refreshDeidentify()
+        if m.availability == .ready { m.start() } else { warns = true }
     }
 }

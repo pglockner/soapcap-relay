@@ -21,9 +21,6 @@ final class SessionModelTests: XCTestCase {
         defaults = MemoryDefaults()
         scratch = NSPasteboard.withUniqueName()
         settings = SessionSettings(defaults: defaults)
-        // De-identifying as a session stops has tests of its own; elsewhere
-        // it waits to be chosen.
-        settings.deidentify = false
         deidentifier = FakeDeidentifier()
     }
 
@@ -35,30 +32,21 @@ final class SessionModelTests: XCTestCase {
     /// The checks are stood in for: the real ones look the Mac over, and
     /// write down what they find about the de-identification model.
     private func recording(_ capture: FakeCapture, now: @escaping () -> Date = Date.init,
-                           deidentifying: Deidentifying? = nil) async -> SessionModel {
+                           deidentifying: Deidentifying? = nil, setup: ModelSetup? = nil) async -> SessionModel {
+        let stoodIn = setup ?? ModelSetup(download: { _ in }, verify: {}, presence: { .complete }, defaults: MemoryDefaults(), delete: {})
         let m = SessionModel(pasteboard: scratch, makeCapture: { capture }, now: now, settings: settings,
-                             deidentifying: deidentifying ?? deidentifier, checks: { [] })
+                             deidentifying: deidentifying ?? deidentifier, setup: stoodIn, checks: { [] })
         m.start()
         await waitFor("recording") { m.phase == .recording }
         return m
     }
 
-    /// Chooses De-identify on the transcript and waits for it to be back.
+    /// Waits for the transcript to be back, de-identified.
     private func deidentifying(_ m: SessionModel) async {
-        m.deidentify()
-        await waitFor("the transcript, de-identified") { m.phase == .transcript }
+        await waitFor("the transcript, de-identified") { m.phase == .transcript && m.removal != nil }
     }
 
     // MARK: pure logic
-
-    func testDeidentifyIsOfferedOnceTheModelIsInstalled() {
-        deidentifier.availability = .notSetUp
-        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, deidentifying: deidentifier)
-        XCTAssertFalse(m.canDeidentify)
-        deidentifier.availability = .ready
-        m.refreshDeidentify()
-        XCTAssertTrue(m.canDeidentify)
-    }
 
     func testAnInProgressLineIsReplacedUntilItIsFinal() {
         let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, deidentifying: deidentifier)
@@ -84,10 +72,10 @@ final class SessionModelTests: XCTestCase {
         let m = await recording(capture)
         m.stop()
         await waitFor("transcript") { m.phase == .transcript }
-        XCTAssertEqual(m.transcript, "Therapist: hi Bob\nClient: hello")
+        XCTAssertEqual(m.transcript, "Therapist: hi [FIRST_NAME_1]\nClient: hello")
         XCTAssertEqual(m.notice, "")
         XCTAssertEqual(capture.calls, ["start", "stop"])
-        XCTAssertEqual(deidentifier.kinds, [], "de-identifying waits to be asked")
+        XCTAssertEqual(deidentifier.transcripts, 1)
     }
 
     func testEachLineOfTheTranscriptKeepsTheTimeItBegan() async {
@@ -155,10 +143,9 @@ final class SessionModelTests: XCTestCase {
         m.stop()
         await waitFor("transcript") { m.phase == .transcript }
         XCTAssertEqual(m.stage, .transcript)
-        XCTAssertFalse(m.canGo(to: .handoff))       // not from the bar
         await deidentifying(m)
+        XCTAssertTrue(m.canGo(to: .handoff))
         XCTAssertEqual(m.stage, .transcript)
-        XCTAssertEqual(m.notice, "Transcript: 1 identifying detail replaced (first name)")
 
         // The checks, opened from the transcript, come back to it.
         let transcript = m.transcript
@@ -189,78 +176,43 @@ final class SessionModelTests: XCTestCase {
     func testDeidentifyRunsOnTheTranscriptAndThenTheNote() async {
         let m = await recording(FakeCapture(hello))
         m.stop()
-        await waitFor("transcript") { m.phase == .transcript }
-        XCTAssertFalse(m.transcriptIsDeidentified)
-        m.deidentify()
-        XCTAssertEqual(m.phase, .working("De-identifying the transcript…"))
-        await waitFor("the transcript, de-identified") { m.phase == .transcript }
+        XCTAssertNil(m.removal)
+        await deidentifying(m)
         XCTAssertEqual(m.transcript, "Therapist: hi [FIRST_NAME_1]\nClient: hello")
-        XCTAssertEqual(m.notice, "Transcript: 1 identifying detail replaced (first name)")
-        // Only now can the transcript be saved, and the file says what it is.
-        XCTAssertTrue(m.transcriptIsDeidentified)
-        XCTAssertEqual(m.transcriptFile.text, """
-            Transcript, under 1 minute, telehealth
-            De-identified by Soapcap Relay, which is best effort: read it through before sharing it.
-
-            [00:00]
-            Therapist: hi [FIRST_NAME_1]
-
-            Client: hello
-
-            """)
-        XCTAssertEqual(deidentifier.kinds, [.transcript])
-        XCTAssertEqual(m.warning, "")
+        XCTAssertEqual(m.summary, "1 identifying detail replaced (first name). Best effort: read it through before you hand it off.")
+        XCTAssertEqual(m.heard, "", "what was heard isn't kept")
+        XCTAssertNil(m.blocked)
+        XCTAssertEqual(deidentifier.transcripts, 1)
     }
 
     func testAFailedDeidentifyKeepsTheTextAndWarnsThatItIsNotChecked() async {
         deidentifier.error = DeidentifyError.lineCountChanged
         let m = await recording(FakeCapture(hello))
-        m.stop()
-        await waitFor("transcript") { m.phase == .transcript }
-        await deidentifying(m)
+        await stopped(m)
         XCTAssertEqual(m.transcript, "Therapist: hi Bob\nClient: hello")
-        XCTAssertTrue(m.warning.hasPrefix("Not de-identified. This transcript still contains"), m.warning)
-        XCTAssertFalse(m.notice.contains("replaced"))
-        // A transcript that still has its names in it is not offered for
-        // saving, and De-identify can be chosen again.
-        XCTAssertFalse(m.transcriptIsDeidentified)
+        XCTAssertTrue(m.blocked?.why.hasPrefix(notDeidentified) == true)
+        XCTAssertTrue(m.blocked?.why.hasSuffix(DeidentifyError.lineCountChanged.localizedDescription) == true)
+        XCTAssertEqual(m.blocked?.fix, "Try again")
+        XCTAssertNil(m.summary)
+        XCTAssertFalse(m.canGo(to: .handoff))
+        XCTAssertNil(m.handoffText)
+        XCTAssertEqual(deidentifier.transcripts, 1, "a failure isn't tried again by itself")
         deidentifier.error = nil
+        m.fixDeidentify()
         await deidentifying(m)
-        XCTAssertEqual(m.warning, "")
-        XCTAssertTrue(m.transcriptIsDeidentified)
+        XCTAssertNil(m.blocked)
         m.newSession()
-        XCTAssertEqual(m.warning, "")
-    }
-
-    func testWithoutDeidentifyNothingIsRedacted() async {
-        let m = await recording(FakeCapture(hello))
-        m.stop()
-        await waitFor("transcript") { m.phase == .transcript }
-        XCTAssertFalse(m.transcriptIsDeidentified)
-        XCTAssertTrue(m.transcript.contains("Bob"))
-        XCTAssertEqual(deidentifier.kinds, [])
-    }
-
-    func testByDefaultTheTranscriptIsDeidentifiedAsTheSessionStops() async {
-        XCTAssertTrue(SessionSettings(defaults: MemoryDefaults()).deidentify)
-        settings.deidentify = true
-        let m = await recording(FakeCapture(hello))
-        m.stop()
-        await waitFor("the transcript, de-identified") { m.phase == .transcript && m.transcriptIsDeidentified }
-        XCTAssertEqual(m.transcript, "Therapist: hi [FIRST_NAME_1]\nClient: hello")
-        XCTAssertEqual(deidentifier.kinds, [.transcript])
+        XCTAssertNil(m.removal)
     }
 
     func testWithoutTheModelNothingIsDeidentifiedByDefault() async {
-        settings.deidentify = true
-        deidentifier.availability = .notSetUp
+        deidentifier.availability = .unready(why: "The model isn't there.", fix: "Download model")
         let m = await recording(FakeCapture(hello))
-        m.stop()
-        await waitFor("transcript") { m.phase == .transcript }
-        XCTAssertFalse(m.transcriptIsDeidentified)
-        XCTAssertEqual(deidentifier.kinds, [])
-        // Never installed: nothing to warn about.
-        XCTAssertEqual(m.warning, "")
+        await stopped(m)
+        XCTAssertNil(m.removal)
+        XCTAssertEqual(deidentifier.transcripts, 0)
+        XCTAssertEqual(m.blocked?.why, notDeidentified + "The model isn't there.")
+        XCTAssertEqual(m.blocked?.fix, "Download model")
     }
 
     /// The model's files and the app's settings, stood in for, under the
@@ -281,7 +233,6 @@ final class SessionModelTests: XCTestCase {
     }
 
     func testRemoveDeletesTheModelForgetsItAndLetsTheLoadedOneGo() async throws {
-        settings.deidentify = true
         let files = Files(), defaults = MemoryDefaults()
         var deleted = 0
         weak var first: LoadedModel?
@@ -290,26 +241,25 @@ final class SessionModelTests: XCTestCase {
             if first == nil { first = model }
             return model
         }(), delete: { deleted += 1; files.presence = .absent })
-        let m = await recording(FakeCapture(hello), deidentifying: deidentifying)
+        let m = await recording(FakeCapture(hello), deidentifying: deidentifying, setup: setup)
         XCTAssertNotNil(first)
-        m.stop()
-        await waitFor("the transcript, de-identified") { m.phase == .transcript && m.transcriptIsDeidentified }
+        await stopped(m)
+        XCTAssertNotNil(m.removal)
 
         setup.remove()
-        m.refreshDeidentify()                       // as the window does when the model's state changes
+        m.refreshDeidentify()                       // as the session does when the model's state changes
         XCTAssertEqual(deleted, 1)
         XCTAssertNil(defaults.object(forKey: SessionSettings.Key.deidentifyModelInstalled))
         XCTAssertEqual(setup.state, .missing)
         XCTAssertNil(first)                         // no longer held in memory
-        XCTAssertFalse(m.canDeidentify)
+        XCTAssertNotNil(m.removal)                  // what was done stays done
 
-        // Removed on purpose, it is not missed when the next session stops.
+        // Removed on purpose, it isn't said to have gone.
         m.newSession()
         m.start()
         await waitFor("recording") { m.phase == .recording }
-        m.stop()
-        await waitFor("transcript") { m.phase == .transcript }
-        XCTAssertEqual(m.warning, "")
+        await stopped(m)
+        XCTAssertEqual(m.blocked?.why, notDeidentified + "The de-identification model isn't on this Mac.")
     }
 
     func testRemoveNeverTouchesAFolderNamedFromOutside() {
@@ -323,104 +273,43 @@ final class SessionModelTests: XCTestCase {
     }
 
     func testAModelThatWasInstalledAndHasGoneSaysSoAsTheSessionStops() async {
-        settings.deidentify = true
         let files = Files()
         let (setup, deidentifying) = installedModel(files, installed: true)
-        let m = await recording(FakeCapture(hello), deidentifying: deidentifying)
-        XCTAssertTrue(m.canDeidentify)
+        let m = await recording(FakeCapture(hello), deidentifying: deidentifying, setup: setup)
         files.presence = .absent                    // the folder deleted mid-session
-        m.stop()
-        await waitFor("transcript") { m.phase == .transcript }
-        XCTAssertFalse(m.canDeidentify)
-        XCTAssertEqual(m.warning, """
-            Not de-identified. This transcript still contains names and other identifying details.
-            The de-identification model is no longer on this Mac. In Settings, download it again, or turn off De-identify by default.
-            """)
+        await stopped(m)
+        XCTAssertEqual(m.blocked?.why, notDeidentified + "The de-identification model is no longer on this Mac.")
+        XCTAssertEqual(m.blocked?.fix, "Download model")
 
-        // Downloaded again, the reason goes, and De-identify clears the banner.
+        // Downloaded again, the waiting transcript is de-identified.
         files.presence = .complete
-        setup.install()
-        await waitFor("the model") { setup.state == .ready }
-        m.refreshDeidentify()                       // as the window does when the model's state changes
-        XCTAssertEqual(m.warning, "Not de-identified. This transcript still contains names and other identifying details.")
-        m.deidentify()
-        await waitFor("the transcript, de-identified") { m.phase == .transcript && m.warning.isEmpty }
-        XCTAssertEqual(m.warning, "")
-        XCTAssertTrue(m.transcriptIsDeidentified)
-    }
-
-    func testAModelThatWasNeverInstalledOrIsNotWantedSaysNothing() async {
-        settings.deidentify = true
-        let files = Files()
-        files.presence = .absent
-        let m = await recording(FakeCapture(hello), deidentifying: installedModel(files, installed: false).1)
-        m.stop()
-        await waitFor("transcript") { m.phase == .transcript }
-        XCTAssertEqual(m.warning, "")
-        XCTAssertEqual(m.notice, "")
-
-        settings.deidentify = false
-        let off = await recording(FakeCapture(hello), deidentifying: installedModel(files, installed: true).1)
-        off.stop()
-        await waitFor("transcript") { off.phase == .transcript }
-        XCTAssertEqual(off.warning, "")
-        XCTAssertEqual(off.notice, "")
+        m.fixDeidentify()
+        await self.deidentifying(m)
+        XCTAssertNil(m.blocked)
     }
 
     func testAModelWithSomeFilesMissingWarnsAsTheSessionStops() async {
-        settings.deidentify = true
         let files = Files()
         files.presence = .partial
-        let m = await recording(FakeCapture(hello), deidentifying: installedModel(files, installed: false).1)
-        XCTAssertFalse(m.canDeidentify)
-        m.stop()
-        await waitFor("transcript") { m.phase == .transcript }
-        XCTAssertTrue(m.warning.hasSuffix(ModelCheckError.damaged(file: "").localizedDescription), m.warning)
+        let (setup, deidentifying) = installedModel(files, installed: false)
+        let m = await recording(FakeCapture(hello), deidentifying: deidentifying, setup: setup)
+        await stopped(m)
+        XCTAssertEqual(m.blocked?.why, notDeidentified + "The de-identification model on this Mac failed its check.")
+        XCTAssertEqual(m.blocked?.fix, "Download again")
         XCTAssertEqual(m.notice, "")                // the banner says it, once
     }
 
     func testAModelThatFailsItsCheckIsNotOfferedAgain() async {
-        settings.deidentify = true
-        let defaults = MemoryDefaults()
-        let setup = ModelSetup(download: { _ in }, verify: {}, presence: { .complete }, defaults: defaults, delete: {})
+        let setup = ModelSetup(download: { _ in }, verify: {}, presence: { .complete }, defaults: MemoryDefaults(), delete: {})
         let deidentifying = ModelDeidentifying(detector: ScriptedDetector(error: ModelCheckError.damaged(file: "weights.safetensors")), setup: setup)
-        let m = await recording(FakeCapture(hello), deidentifying: deidentifying)
-        m.stop()
-        await waitFor("the transcript, not de-identified") { m.phase == .transcript && !m.warning.isEmpty }
+        let m = await recording(FakeCapture(hello), deidentifying: deidentifying, setup: setup)
+        await stopped(m)
         XCTAssertEqual(setup.state, .damaged(nil))
-        XCTAssertFalse(m.canDeidentify)             // pressing it would only fail the same way
-        XCTAssertEqual(m.warning, """
-            Not de-identified. This transcript still contains names and other identifying details.
-            \(ModelCheckError.damaged(file: "").localizedDescription)
-            """)
-    }
-
-    func testWithTheSettingOffADamagedModelSaysWhyDeidentifyIsNotOffered() async {
-        let files = Files()
-        files.presence = .partial
-        let partial = await recording(FakeCapture(hello), deidentifying: installedModel(files, installed: true).1)
-        partial.stop()
-        await waitFor("transcript") { partial.phase == .transcript }
-        XCTAssertEqual(partial.warning, "")
-        XCTAssertFalse(partial.canDeidentify)
-        XCTAssertEqual(partial.notice, ModelCheckError.damaged(file: "").localizedDescription)
-
-        // Every file there, and one found changed.
-        files.presence = .complete
-        let (setup, deidentifying) = installedModel(files, installed: true)
-        setup.found(.damaged(file: "weights.safetensors"))
-        let changed = await recording(FakeCapture(hello), deidentifying: deidentifying)
-        changed.stop()
-        await waitFor("transcript") { changed.phase == .transcript }
-        XCTAssertEqual(changed.warning, "")
-        XCTAssertEqual(changed.notice, ModelCheckError.damaged(file: "").localizedDescription)
+        XCTAssertEqual(m.blocked?.why, notDeidentified + "The de-identification model on this Mac failed its check.")
+        XCTAssertEqual(m.blocked?.fix, "Download again")    // trying again would only fail the same way
     }
 
     func testAModelStillDownloadingSaysSoAndIsOfferedOnceDone() async {
-        let downloading = "The de-identification model is still downloading. When it is done, choose De-identify."
-        for installed in [false, true] {
-            XCTAssertEqual(ModelDeidentifying.availability(.working(file: "", fraction: 0), wasInstalled: installed), .unusable(downloading))
-        }
         // A download held open until the test lets it finish.
         let (finished, finish) = AsyncStream<Void>.makeStream()
         let files = Files()
@@ -430,57 +319,30 @@ final class SessionModelTests: XCTestCase {
         let deidentifying = ModelDeidentifying(detector: ScriptedDetector(words: ["Bob": "FIRST_NAME"]), setup: setup)
         setup.install()
 
-        let off = await recording(FakeCapture(hello), deidentifying: deidentifying)
-        await stopped(off)
-        XCTAssertEqual(off.warning, "")
-        XCTAssertEqual(off.notice, "")
-
-        settings.deidentify = true
-        let m = await recording(FakeCapture(hello), deidentifying: deidentifying)
+        let m = await recording(FakeCapture(hello), deidentifying: deidentifying, setup: setup)
         await stopped(m)
-        XCTAssertEqual(m.warning, notDeidentified + "\n" + downloading)
-        XCTAssertFalse(m.canDeidentify)
+        XCTAssertTrue(m.blocked?.why.contains("is downloading") == true)
+        XCTAssertNil(m.blocked?.fix)
 
         files.presence = .complete
         finish.yield()
-        await waitFor("the model") { setup.state == .ready }
-        m.refreshDeidentify()                       // as the window does when the model's state changes
-        XCTAssertEqual(m.warning, notDeidentified)
-        XCTAssertTrue(m.canDeidentify)
-        XCTAssertFalse(m.transcriptIsDeidentified)  // nothing ran by itself
+        await self.deidentifying(m)                 // nothing more to press
+        XCTAssertNil(m.blocked)
     }
 
-    func testAFirstDownloadThatFailsTakesDownTheBannerItsSessionRaised() async {
-        settings.deidentify = true
-        let (failing, fail) = AsyncStream<Void>.makeStream()
-        let setup = ModelSetup(download: { _ in for await _ in failing { break }; throw URLError(.notConnectedToInternet) },
+    func testADownloadThatFailsSaysWhyAndCanBeTriedAgain() async {
+        let setup = ModelSetup(download: { _ in throw URLError(.notConnectedToInternet) },
                                verify: {}, presence: { .absent }, defaults: MemoryDefaults(), delete: {})
         let deidentifying = ModelDeidentifying(detector: ScriptedDetector(words: ["Bob": "FIRST_NAME"]), setup: setup)
-        setup.install()
-        let m = await recording(FakeCapture(hello), deidentifying: deidentifying)
+        let m = await recording(FakeCapture(hello), deidentifying: deidentifying, setup: setup)
         await stopped(m)
-        XCTAssertTrue(m.warning.hasPrefix(notDeidentified), m.warning)
-
-        fail.yield()
-        await waitFor("the download to fail") { if case .failed = setup.state { true } else { false } }
-        m.refreshDeidentify()                       // as the window does when the model's state changes
-        // As if it had stopped with the model never set up.
-        XCTAssertEqual(m.warning, "")
-        XCTAssertEqual(m.notice, "")
-        XCTAssertFalse(m.canDeidentify)
+        m.fixDeidentify()
+        await waitFor("the download to fail") { m.blocked?.why.contains("couldn't be downloaded") == true }
+        XCTAssertEqual(m.blocked?.fix, "Download model")
+        XCTAssertEqual(m.transcript, "Therapist: hi Bob\nClient: hello")
     }
 
-    func testABannerTheUserCausedStaysWhenTheModelReadsAsNeverSetUp() async {
-        deidentifier.error = DeidentifyError.lineCountChanged
-        let m = await recording(FakeCapture(hello))
-        await stopped(m)
-        await deidentifying(m)
-        deidentifier.availability = .notSetUp       // removed since
-        m.refreshDeidentify()
-        XCTAssertTrue(m.warning.hasPrefix(notDeidentified), m.warning)
-    }
-
-    // MARK: De-identify by default, changed mid-session
+    // MARK: what stands under the transcript
 
     /// Stopped, and back at the transcript with whatever was done as it stopped.
     private func stopped(_ m: SessionModel) async {
@@ -488,114 +350,7 @@ final class SessionModelTests: XCTestCase {
         await waitFor("transcript") { m.phase == .transcript }
     }
 
-    private func turnDeidentify(_ on: Bool, _ m: SessionModel) {
-        settings.deidentify = on
-        m.deidentifySettingChanged()                // as the window does when a setting changes
-    }
-
-    private let notDeidentified = "Not de-identified. This transcript still contains names and other identifying details."
-
-    func testTurningTheSettingOffTakesDownTheBannerItRaised() async {
-        settings.deidentify = true
-        let files = Files()
-        let m = await recording(FakeCapture(hello), deidentifying: installedModel(files, installed: true).1)
-        files.presence = .absent
-        await stopped(m)
-        XCTAssertTrue(m.warning.hasPrefix(notDeidentified), m.warning)
-        turnDeidentify(false, m)
-        // As if it had stopped with the setting off: a model that has gone
-        // leaves nothing to offer or say.
-        XCTAssertEqual(m.warning, "")
-        XCTAssertEqual(m.notice, "")
-        XCTAssertFalse(m.canDeidentify)
-        turnDeidentify(true, m)
-        XCTAssertEqual(m.warning, notDeidentified
-                       + "\nThe de-identification model is no longer on this Mac. In Settings, download it again, or turn off De-identify by default.")
-    }
-
-    func testAfterAFailureAtStopTurningTheSettingOffOffersDeidentify() async {
-        settings.deidentify = true
-        deidentifier.error = DeidentifyError.lineCountChanged
-        let m = await recording(FakeCapture(hello))
-        await stopped(m)
-        XCTAssertTrue(m.warning.hasSuffix(DeidentifyError.lineCountChanged.localizedDescription), m.warning)
-        turnDeidentify(false, m)
-        XCTAssertEqual(m.warning, "")
-        XCTAssertTrue(m.canDeidentify)
-        XCTAssertEqual(deidentifier.kinds, [.transcript])   // tried once, as it stopped
-    }
-
-    func testTurningTheSettingOnShowsTheBannerAndRunsNothing() async {
-        let m = await recording(FakeCapture(hello))
-        await stopped(m)
-        XCTAssertEqual(m.warning, "")
-        turnDeidentify(true, m)
-        XCTAssertEqual(m.warning, notDeidentified)
-        XCTAssertEqual(m.phase, .transcript)
-        XCTAssertTrue(m.canDeidentify)
-        XCTAssertEqual(deidentifier.kinds, [])
-        turnDeidentify(false, m)
-        XCTAssertEqual(m.warning, "")
-
-        // Never set up: as stopping would, it says nothing.
-        deidentifier.availability = .notSetUp
-        let never = await recording(FakeCapture(hello))
-        await stopped(never)
-        turnDeidentify(true, never)
-        XCTAssertEqual(never.warning, "")
-    }
-
-    func testAnotherSettingChangingLeavesTheSessionAsItIs() async {
-        settings.deidentify = true
-        deidentifier.availability = .notSetUp
-        let m = await recording(FakeCapture(hello))
-        await stopped(m)
-        deidentifier.availability = .ready          // downloaded since
-        m.refreshDeidentify()
-        m.deidentifySettingChanged()                // told of a change, to another setting
-        XCTAssertEqual(m.warning, "")
-        XCTAssertTrue(m.canDeidentify)
-    }
-
-    func testABannerTheSettingDidNotRaiseStays() async {
-        // De-identify chosen, and failed.
-        deidentifier.error = DeidentifyError.lineCountChanged
-        let chosen = await recording(FakeCapture(hello))
-        await stopped(chosen)
-        await deidentifying(chosen)
-        XCTAssertTrue(chosen.warning.hasPrefix(notDeidentified), chosen.warning)
-        turnDeidentify(true, chosen)
-        turnDeidentify(false, chosen)
-        XCTAssertTrue(chosen.warning.hasPrefix(notDeidentified), chosen.warning)
-    }
-
-    func testAChangeWhileDeidentifyingIsTakenOnAfterIt() async {
-        // Failed: the banner the setting raised goes once it is done.
-        settings.deidentify = true
-        deidentifier.holds = true
-        deidentifier.error = DeidentifyError.lineCountChanged
-        let failed = await recording(FakeCapture(hello))
-        failed.stop()
-        await waitFor("de-identifying") { deidentifier.held != nil }
-        turnDeidentify(false, failed)
-        XCTAssertEqual(failed.phase, .working("De-identifying the transcript…"))
-        deidentifier.release()
-        await waitFor("transcript") { failed.phase == .transcript }
-        XCTAssertEqual(failed.warning, "")
-        XCTAssertTrue(failed.canDeidentify)
-
-        // Done: nothing is left to warn about.
-        settings.deidentify = true
-        deidentifier.holds = true
-        deidentifier.error = nil
-        let done = await recording(FakeCapture(hello))
-        done.stop()
-        await waitFor("de-identifying") { deidentifier.held != nil }
-        turnDeidentify(false, done)
-        deidentifier.release()
-        await waitFor("the transcript, de-identified") { done.phase == .transcript && done.transcriptIsDeidentified }
-        XCTAssertEqual(done.warning, "")
-    }
+    private let notDeidentified = "Not de-identified, so it can't be handed off. "
 
     /// A session of `count` words, speaker labels aside, with one date in it.
     private func spoken(_ count: Int) -> FakeCapture {
@@ -608,34 +363,29 @@ final class SessionModelTests: XCTestCase {
     /// De-identified as the session stops, by the app's own de-identifying
     /// with a detector that finds only the date.
     private func deidentifiedWithoutNames(_ count: Int) async -> SessionModel {
-        settings.deidentify = true
-        let m = await recording(spoken(count), deidentifying: installedModel(Files(), installed: true, detector: ScriptedDetector(words: ["Tuesday": "DATE"])).1)
+        let (setup, model) = installedModel(Files(), installed: true, detector: ScriptedDetector(words: ["Tuesday": "DATE"]))
+        let m = await recording(spoken(count), deidentifying: model, setup: setup)
         m.stop()
-        await waitFor("the transcript, de-identified") { m.phase == .transcript && m.transcriptIsDeidentified }
+        await deidentifying(m)
         return m
     }
 
-    func testALongTranscriptWithNoNameFoundSaysSoAndSoDoesItsFile() async {
+    func testALongTranscriptWithNoNameFoundSaysSo() async {
         let m = await deidentifiedWithoutNames(150)
         XCTAssertEqual(SessionModel.words(m.transcript), 150)
-        XCTAssertEqual(m.notice, "Transcript: 1 identifying detail replaced (date)\n" + noNames)
-        XCTAssertEqual(m.transcriptFile.text.split(separator: "\n")[1],
-                       "De-identified by Soapcap Relay, which found no names in it: read it through before sharing it.")
+        XCTAssertEqual(m.notice, noNames)
     }
 
     func testAShortTranscriptWithNoNameFoundDoesNot() async {
         let m = await deidentifiedWithoutNames(149)
-        XCTAssertEqual(m.notice, "Transcript: 1 identifying detail replaced (date)")
-        XCTAssertEqual(m.transcriptFile.text.split(separator: "\n")[1],
-                       "De-identified by Soapcap Relay, which is best effort: read it through before sharing it.")
+        XCTAssertEqual(m.notice, "")
     }
 
     func testATranscriptNotDeidentifiedNeverSaysNoNamesWereFound() async {
-        settings.deidentify = true
         deidentifier.error = DeidentifyError.lineCountChanged
         let m = await recording(spoken(150))
-        m.stop()
-        await waitFor("the transcript, not de-identified") { m.phase == .transcript && !m.warning.isEmpty }
+        await stopped(m)
+        XCTAssertNil(m.removal)
         XCTAssertFalse(m.noNamesFound)
         XCTAssertFalse(m.notice.contains("No names"), m.notice)
     }
@@ -643,11 +393,10 @@ final class SessionModelTests: XCTestCase {
     func testANewSessionForgetsThatTheLastTranscriptCouldBeSaved() async {
         let m = await recording(FakeCapture(hello))
         m.stop()
-        await waitFor("transcript") { m.phase == .transcript }
         await deidentifying(m)
-        XCTAssertTrue(m.transcriptIsDeidentified)
         m.newSession()
-        XCTAssertFalse(m.transcriptIsDeidentified)
+        XCTAssertNil(m.removal)
+        XCTAssertNil(m.handoffText)
     }
 
     func testHearingOnlyTheMicrophoneWarns() async {
@@ -752,13 +501,14 @@ final class SessionModelTests: XCTestCase {
 
     func testTheDeidentifyCheckFollowsTheModelFiles() {
         XCTAssertEqual(ModelSetup.check(state: .ready).status, .ok)
-        XCTAssertEqual(ModelSetup.check(state: .missing).status, .warning)
-        XCTAssertTrue(ModelSetup.check(state: .missing).detail.contains("Settings"))
-        // Not set up is optional; damaged is not, so the Ready screen points at it.
-        XCTAssertFalse([ModelSetup.check(state: .missing)].needAttention)
-        let damaged = ModelSetup.check(state: .damaged(nil))
-        XCTAssertTrue([damaged].needAttention)
-        XCTAssertEqual(damaged.fix?.action, .showSettings)
+        // Without it nothing can be handed off, so the setup screen asks.
+        for state in [ModelSetup.State.missing, .damaged(nil), .failed("No network.")] {
+            let check = ModelSetup.check(state: state)
+            XCTAssertEqual(check.status, .failed)
+            XCTAssertEqual(check.fix?.action, .downloadModel)
+            XCTAssertTrue([check].needSetUp)
+        }
+        XCTAssertFalse([ModelSetup.check(state: .working(file: "", fraction: 0))].needSetUp)
     }
 
     // MARK: settings
@@ -778,18 +528,18 @@ final class SessionModelTests: XCTestCase {
     }
 
     func testChosenLabelsAndLanguageReachCaptureTheTranscriptAndTheNote() async {
-        settings.defaults.set("Dr Lee", forKey: SessionSettings.Key.micLabel)
+        settings.defaults.set("Clinician", forKey: SessionSettings.Key.micLabel)
         settings.defaults.set("Patient", forKey: SessionSettings.Key.systemLabel)
         settings.defaults.set("en-GB", forKey: SessionSettings.Key.language)
-        let capture = FakeCapture([Segment(speaker: "Dr Lee", start: 0, text: "hello"),
+        let capture = FakeCapture([Segment(speaker: "Clinician", start: 0, text: "hello"),
                                    Segment(speaker: "Patient", start: 1, text: "hi")])
         let m = await recording(capture)
-        XCTAssertEqual(capture.started.mic, "Dr Lee")
+        XCTAssertEqual(capture.started.mic, "Clinician")
         XCTAssertEqual(capture.started.system, "Patient")
         XCTAssertEqual(capture.started.locale, "en-GB")
         m.stop()
         await waitFor("transcript") { m.phase == .transcript }
-        XCTAssertEqual(m.transcript, "Dr Lee: hello\nPatient: hi")
+        XCTAssertEqual(m.transcript, "Clinician: hello\nPatient: hi")
     }
 
     func testTheFormatIsRememberedForTheNextLaunch() {
