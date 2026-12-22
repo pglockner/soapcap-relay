@@ -249,4 +249,9 @@ struct SettingsView: View {
     }
 }
 
+extension SettingsView {
+    /// The window as the app opens it, for this session's models.
+    init(session m: SessionModel) { self.init(test: m.modelTest, deidentifyTest: m.deidentifyTest) }
+}
+
 #Preview("Settings") { let m = SessionModel(); SettingsView(test: m.modelTest, deidentifyTest: m.deidentifyTest) }

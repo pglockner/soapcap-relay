@@ -80,6 +80,7 @@ struct StageBar: View {
         case .record: "Record"
         case .transcript: "Transcript"
         case .note: "Note"
+        case .handoff: ""
         }
     }
 }

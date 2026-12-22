@@ -1,0 +1,6 @@
+# Where the app may say plain "Soapcap" (A3): one regular expression a line,
+# matched against the whole line or text it stands in.
+[Bb]ased on Soapcap
+"name": "[Ss]oapcap"
+(from|by|of) Soapcap,? (the|an|a) \w+
+Soapcap('s|’s) (own )?(license|copyright|source)

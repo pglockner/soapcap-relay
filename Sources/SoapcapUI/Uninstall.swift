@@ -5,7 +5,7 @@ import SwiftUI
 
 /// What the app leaves on a Mac, and removing it.
 struct Uninstaller {
-    var bundleID = Bundle.main.bundleIdentifier ?? "com.jukenzie.soapcap"
+    var bundleID = Uninstaller.identity(of: .main)
     var library = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library")
     var app = Bundle.main.bundleURL
     /// A cache macOS keeps for each user outside the Library. What it compiles
@@ -15,6 +15,22 @@ struct Uninstaller {
         guard confstr(_CS_DARWIN_USER_CACHE_DIR, &path, path.count) > 0 else { return nil }
         return URL(fileURLWithPath: String(cString: path), isDirectory: true)
     }()
+
+    /// Drops the settings kept under a bundle ID.
+    var dropSettings: (String) -> Void = { UserDefaults.standard.removePersistentDomain(forName: $0) }
+    /// Has macOS forget the permissions given to a bundle ID.
+    var resetPermissions: (String) -> Void = { bundleID in
+        let reset = Process()
+        reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        reset.arguments = ["reset", "All", bundleID]
+        reset.standardOutput = FileHandle.nullDevice
+        reset.standardError = FileHandle.nullDevice
+        if (try? reset.run()) != nil { reset.waitUntilExit() }
+    }
+
+    /// Whose folders and settings these are: the app's, also for a copy run
+    /// from the package, which has no Info.plist to say so.
+    static func identity(of bundle: Bundle) -> String { bundle.bundleIdentifier ?? "com.jukenzie.soapcap" }
 
     /// Where macOS files what the app fetches. The app has no use for it, and
     /// versions before 0.8 let it hold a note model's requests and replies.
@@ -73,13 +89,8 @@ struct Uninstaller {
 
     /// Drops the app's settings and has macOS forget its permissions.
     func forget() {
-        UserDefaults.standard.removePersistentDomain(forName: bundleID)
-        let reset = Process()
-        reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-        reset.arguments = ["reset", "All", bundleID]
-        reset.standardOutput = FileHandle.nullDevice
-        reset.standardError = FileHandle.nullDevice
-        if (try? reset.run()) != nil { reset.waitUntilExit() }
+        dropSettings(bundleID)
+        resetPermissions(bundleID)
     }
 }
 

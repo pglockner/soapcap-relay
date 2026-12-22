@@ -2,19 +2,26 @@ import AppKit
 import SoapcapCore
 import SwiftUI
 
-/// Holds the app open at quit just long enough to stop a note model the
-/// app started, so no model server is left running.
+/// Quitting: whether to ask first, what has to finish before the app goes,
+/// and what is cleared away as it does.
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// What has to finish before the app goes, if anything has.
     @MainActor static var beforeQuit: (() async -> Void)?
+    /// The session on screen, asked about and told when the app quits.
+    @MainActor static var session: SessionModel?
+    var uninstaller = Uninstaller()
 
     /// Nothing an earlier run fetched is kept, nor anything an earlier
     /// version left that this one no longer uses.
     func applicationWillFinishLaunching(_ notification: Notification) {
-        let uninstaller = Uninstaller()
         uninstaller.removeCache()
         uninstaller.removeRetired()
     }
 
+    func applicationWillTerminate(_ notification: Notification) {}
+
+    /// A question here is an `NSAlert` run with `runModal()`: the window may
+    /// be closed, and the checks answer it without showing it.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let beforeQuit = Self.beforeQuit else { return .terminateNow }
         Task { @MainActor in

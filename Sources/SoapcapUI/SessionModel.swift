@@ -8,11 +8,11 @@ import SwiftUI
 @MainActor
 final class SessionModel: ObservableObject {
     enum Phase: Equatable {
-        case idle, recording, paused, working(String), transcript, note, error(String), checks([Check])
+        case idle, recording, paused, working(String), transcript, note, handoff, error(String), checks([Check])
     }
 
     /// The three steps of a session, as the bar across the window shows them.
-    enum Stage: Int, CaseIterable { case record, transcript, note }
+    enum Stage: Int, CaseIterable { case record, transcript, note, handoff }
 
     nonisolated static let formats = ["soap", "dap", "birp"]
     /// How many lines the recording screen's live strip keeps.
@@ -26,6 +26,7 @@ final class SessionModel: ObservableObject {
             case .idle, .recording, .paused: stage = .record
             case .transcript: stage = .transcript
             case .note: stage = .note
+            case .handoff: stage = .handoff
             case .working, .error, .checks: break       // wherever the session had got to
             }
         }
@@ -46,6 +47,13 @@ final class SessionModel: ObservableObject {
     /// Whether de-identifying the transcript replaced any name.
     @Published var transcriptNamesFound = true
     @Published var note = ""
+    /// The transcript once de-identified, and what has been taken out of it
+    /// by hand since. Nil until then: there is nothing to hand off.
+    @Published var removal: Removal?
+    /// The side nothing was heard from, if there was one.
+    @Published private(set) var silentSide: SpeakerRole?
+    /// Where Copy and open takes the text.
+    @Published var service = AIService.chatGPT
     /// Whether the note on hand was de-identified, and that step succeeded.
     @Published var noteIsDeidentified = false
     /// Whether de-identifying was asked for in this session, chosen or by
@@ -138,6 +146,9 @@ final class SessionModel: ObservableObject {
     private let checkup: Checkup
     private let readMemory: () -> MemoryStatus?
     private let deidentifying: Deidentifying
+    /// The de-identification model on this Mac, and downloading it.
+    let setup: ModelSetup
+    private let launcher: Launcher
     private var capture: Capturing?
     private var stopwatch = Stopwatch()
     /// Ticks `elapsed` on while the session is heard.
@@ -152,7 +163,8 @@ final class SessionModel: ObservableObject {
     init(pasteboard: NSPasteboard = .general,
          makeCapture: @escaping () -> Capturing = { CaptureSession() }, now: @escaping () -> Date = Date.init,
          settings: SessionSettings = SessionSettings(), drafting: Drafting? = nil,
-         deidentifying: Deidentifying? = nil, memory: @escaping () -> MemoryStatus? = MemoryStatus.current,
+         deidentifying: Deidentifying? = nil, setup: ModelSetup? = nil, launcher: Launcher = Launcher(),
+         memory: @escaping () -> MemoryStatus? = MemoryStatus.current,
          fixer: Fixer = Fixer(), checks: (() async -> [Check])? = nil) {
         self.pasteboard = pasteboard
         self.makeCapture = makeCapture
@@ -161,6 +173,8 @@ final class SessionModel: ObservableObject {
         draftRun = DraftRun(drafting: drafting ?? ModelDrafting(settings: settings), memory: memory)
         modelTest = ModelTest(run: draftRun, settings: settings)
         self.deidentifying = deidentifying ?? ModelDeidentifying()
+        self.setup = setup ?? .shared
+        self.launcher = launcher
         deidentifyTest = DeidentifyTest(deidentifying: self.deidentifying)
         readMemory = memory
         checkup = Checkup(gather: checks ?? Checkup.everything(settings: settings, memory: memory), fixer: fixer)
@@ -496,6 +510,14 @@ final class SessionModel: ObservableObject {
         pb.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
         copied = true
     }
+
+    /// The exact text to hand over, in the chosen format. Nil until the
+    /// transcript is de-identified.
+    var handoffText: HandoffText? { nil }
+
+    /// Writes the hand-off text to the file the clinician chose: the one way
+    /// anything of a session gets onto the disk.
+    func save(to url: URL) throws {}
 
     /// Reports what this app can do: its own permissions and speech
     /// recognition, the note model, and de-identification.

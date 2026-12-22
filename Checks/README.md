@@ -1,0 +1,86 @@
+# The checks
+
+`./check.sh` tells whether Soapcap Relay does what its spec asks, a line for
+each requirement: PASS, FAIL or SKIP, with the first reason. It exits 0 only
+when nothing fails.
+
+```sh
+./check.sh                    # everything but the notes and the pictures
+./check.sh C5 D1              # only these
+./check.sh --details C5       # every failure in full
+RELAY_NOTES_MODEL=… ./check.sh --notes          # E3: 24 real notes from Claude; spends usage
+RELAY_NOTES_MODEL=… ./check.sh --notes 04 soap  # only this session and format
+./check.sh --pictures DIR     # G1: every screen and state, as PNG files
+```
+
+It needs what building the app needs, and [uv](https://docs.astral.sh/uv/).
+The checks that use the real de-identification model read Soapcap's copy, or
+the one `SOAPCAP_DEIDENTIFY_MODEL` names, and say SKIP when there is none.
+`--notes` stops unless `RELAY_NOTES_MODEL` names the model to write with.
+
+**The checks are fixed.** `check.sh`, `Checks/` and `Tests/RelayTests/` are as
+they are at the tag `checks-v2`, and a run says so, and fails, when they
+aren't. When one looks wrong, write down why and leave it. The tests call the
+app by the names they were given (`Removal`, `DeidentifiedTranscript`,
+`HandoffText`, `SessionModel.handoffText`, `Launcher`,
+`AppDelegate.beforeQuit` and so on), so those stay; what is behind them is
+free. Buttons are found by the names they have in the approved mockup. The
+question on quitting is an `NSAlert` run with `runModal()`, which the checks
+answer without showing it.
+
+Nothing here touches the real clipboard, settings, microphone, network or
+Soapcap's folder, and no window is shown: screens are drawn and read in a
+window that never comes up.
+
+## What each one checks
+
+| ID | Checks |
+|---|---|
+| A1 | The built app's name, ID, program and signature; Soapcap's ID nowhere; its folder; who it is without an Info.plist |
+| A2 | Launching, uninstalling and removing the model beside a made-up Soapcap leave that alone; no path of Soapcap's in the source; `removeRetired` gone; the real folder is the same after the run |
+| A3 | No text on any screen, in the source, help, credits or permission questions says plain "Soapcap", but for `allowed-soapcap.txt` |
+| B1 | No word of the note engine in the source, build, help or credits |
+| B2 | A clean copy builds with `./build.sh`; one program in the app, signed, with its icon and Metal library |
+| B3 | Every test of Soapcap's passes and says what it said, or is in `REMOVED_TESTS.md` with its reason; in recording, transcribing and de-identifying none may be gone |
+| C1 | By the compiler's list of public symbols, a hand-off text comes only from de-identifying; no other way out in the source; Report a Problem copies and opens nothing of a session, before de-identifying, after it or while recording |
+| C2 | A session is de-identified whatever the settings say; no switch for it |
+| C3 | A model that is missing, damaged or failing: the transcript stays, it says why, the fix works, and nothing gets out |
+| C4 | Setup asks for the model; Start warns without it |
+| C5 | Finding and removing words, from a table of cases and over the hour-long session; removed words are gone from the screen, the copy and the file; words joined to the one asked for ("Smith-Jones") are offered; the bar shows four offers and how many more |
+| C6 | Labels are roles from a list, whatever is stored; nowhere to type one |
+| C7 | Role words stay, other occupations go, also with the real model |
+| C8 | A long transcript without names found says so |
+| D1 | The text shown, copied and saved is the same in each format |
+| D2 | The text equals the saved examples; the length is the session's |
+| D3 | A silent side, either one, is warned of and told to the AI |
+| D4 | On a test clipboard: marked private, and for this Mac only |
+| D5 | Cleared on request, on New session and on Quit, unless something else was copied since; the app is given the session it clears for |
+| D6 | With stand-ins: the app if installed, else the website, nothing added to the address; Copy only opens nothing |
+| D7 | Asked once for each service, remembered; the reminder stays |
+| D8 | The file is the text; a failed save says so; no second way to save |
+| D9 | Discard, New session and Quit ask, until the text as it stands was handed off or saved. Quit also while recording, paused or transcribing; Cancel leaves everything as it was |
+| E1 | DAP and BIRP are Soapcap's; SOAP is one prompt with four sections |
+| E2 | The SOAP prompt is the approved draft, word for word |
+| E3 | Real notes: sections in order, session line, no tokens, the risk, the plan's last sentence. Only with `--notes` |
+| F1 | Network code only in the download; known addresses only; a whole session asks nothing of the network |
+| F2 | File and log code only in the download and `save(to:)`; a whole session leaves nothing on disk or in settings |
+| F3 | Soapcap's claims are gone, the new ones are in the help, and a statement about a provider has its year |
+| G1 | The three steps' names. The rest is looked at in the pictures |
+| G2 | Every control in every state has a name |
+| G3 | The hour-long session opens, scrolls and is searched without a stall; its text is ready within a second |
+| G4 | No leftovers of Soapcap or British spellings; README and help mention Relay and are no longer than Soapcap's |
+| G5 | Version 0.1.0 in the file and the app, and called a beta |
+
+## What no check covers
+
+- **A click on a word.** It can't be made off screen. The tests drive
+  `Removal`, and the source is only searched for a view that calls it with
+  Shift. The same goes for highlighting and scrolling to a place found.
+- **Quitting for real.** The tests are the ones asking the app's delegate, and
+  answering its alert. How the alert looks, and which button Return presses,
+  they don't see.
+- **G1**, whether the screens look like the mockup.
+- **D6** with the real ChatGPT and Claude, and **E3** in ChatGPT.
+- **F3 and G4**, whether the texts read well and are true beyond those words.
+- **B3**, whether a reason in `REMOVED_TESTS.md` is a good one.
+- A real call, macOS's permission questions, and Relay beside Soapcap.

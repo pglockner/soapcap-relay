@@ -19,7 +19,7 @@ let package = Package(
         .target(name: "SoapcapCapture", dependencies: ["SoapcapCore"], path: "Sources/SoapcapCapture",
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         // Note drafting: prompts, the model backends, and the checks on what comes back.
-        .target(name: "SoapcapNote", dependencies: ["SoapcapCore"], path: "Sources/SoapcapNote",
+        .target(name: "SoapcapNote", dependencies: ["SoapcapCore", "SoapcapDeidentify"], path: "Sources/SoapcapNote",
                 resources: [.copy("Resources/prompts"), .copy("Resources/samples")]),
         // De-identifying: the text rules around a detector, with no model of its own.
         .target(name: "SoapcapDeidentify", path: "Sources/SoapcapDeidentify"),
@@ -34,6 +34,9 @@ let package = Package(
                 path: "Sources/SoapcapUI", resources: [.copy("Resources/Credits"), .copy("Resources/Help")],
                 swiftSettings: [.swiftLanguageMode(.v5)]),
         .executableTarget(name: "Soapcap", dependencies: ["SoapcapUI"], path: "Sources/Soapcap"),
+        // The checks behind check.sh; see Checks/README.md.
+        .testTarget(name: "RelayTests", dependencies: ["SoapcapUI", "SoapcapPII"], path: "Tests/RelayTests",
+                    exclude: ["Fixtures"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .testTarget(name: "SoapcapCoreTests", dependencies: ["SoapcapCore"], path: "Tests/SoapcapCoreTests"),
         .testTarget(name: "SoapcapCaptureTests", dependencies: ["SoapcapCapture"], path: "Tests/SoapcapCaptureTests",
                     swiftSettings: [.swiftLanguageMode(.v5)]),

@@ -61,6 +61,8 @@ struct ProblemReportView: View {
     static let window = "report"
 
     var report = ProblemReport.current
+    /// Tests give one of their own.
+    var pasteboard = NSPasteboard.general
     @Environment(\.openURL) private var openURL
     /// Which of the two was copied last, so its button can say so.
     @State private var copied: String?
@@ -93,8 +95,8 @@ struct ProblemReportView: View {
                     .padding(8)
                     .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
                 Button(copied == label ? "Copied" : "Copy") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(text, forType: .string)
+                    pasteboard.clearContents()
+                    pasteboard.setString(text, forType: .string)
                     copied = label
                 }
                 .frame(minWidth: 64)

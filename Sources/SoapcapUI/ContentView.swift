@@ -28,6 +28,7 @@ struct ContentView: View {
                                 keepsEarlierNote: !m.note.isEmpty, stop: { m.stopDraft() })
                 case .transcript: TranscriptScreen()
                 case .note: NoteScreen()
+                case .handoff: HandoffScreen()
                 case .error(let msg): ErrorScreen(message: msg)
                 case .checks(let checks):
                     ChecksView(checks: checks, test: m.modelTest, model: chosenModel, deidentifyTest: m.deidentifyTest,
