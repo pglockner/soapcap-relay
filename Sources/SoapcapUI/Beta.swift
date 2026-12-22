@@ -70,7 +70,7 @@ struct BetaNoticeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Soapcap \(version) is a beta").font(.title2.weight(.semibold))
+            Text("Soapcap Relay \(version) is a beta").font(.title2.weight(.semibold))
             BetaPoints()
             HStack {
                 Text("You'll see this again after each update.").font(.caption).foregroundStyle(.secondary)
@@ -87,7 +87,7 @@ struct BetaNoticeView: View {
 /// version while there is one.
 struct AboutCommand: View {
     var body: some View {
-        Button("About Soapcap") {
+        Button("About Soapcap Relay") {
             NSApp.orderFrontStandardAboutPanel(options: [
                 .applicationVersion: Beta.aboutVersion(AppVersion.current.marketing),
             ])

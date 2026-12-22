@@ -69,7 +69,7 @@ struct HelpPage {
     }
 }
 
-/// The window Help › Soapcap Help opens: the sections down a sidebar, and
+/// The window Help › Soapcap Relay Help opens: the sections down a sidebar, and
 /// the one chosen beside it, with Report a Problem always at hand.
 struct HelpView: View {
     let sections: [HelpPage.Section]
@@ -180,7 +180,7 @@ private struct HelpCommand: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button("Soapcap Help") { openWindow(id: HelpView.window) }.keyboardShortcut("?", modifiers: .command)
+        Button("Soapcap Relay Help") { openWindow(id: HelpView.window) }.keyboardShortcut("?", modifiers: .command)
     }
 }
 

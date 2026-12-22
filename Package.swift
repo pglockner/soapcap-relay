@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "soapcap-swift",
+    name: "soapcap-relay",
     platforms: [.macOS(.v26)],
     products: [
         .executable(name: "Soapcap", targets: ["Soapcap"]),

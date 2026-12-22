@@ -37,7 +37,7 @@ public struct SoapcapApp: App {
     public init() {}
 
     public var body: some Scene {
-        WindowGroup("Soapcap", id: SessionMenu.window) {
+        WindowGroup("Soapcap Relay", id: SessionMenu.window) {
             ContentView().environmentObject(model)
                 .frame(minWidth: 560, minHeight: 420)
                 // Installed, removed or found faulty: De-identify and the
@@ -63,7 +63,7 @@ public struct SoapcapApp: App {
             HelpCommands()
         }
         Window("Acknowledgements", id: "acknowledgements") { AcknowledgementsView() }
-        Window("Soapcap Help", id: HelpView.window) { HelpView() }
+        Window("Soapcap Relay Help", id: HelpView.window) { HelpView() }
             .defaultSize(width: 800, height: 600)
         Window("Report a Problem", id: ProblemReportView.window) { ProblemReportView() }
             .windowResizability(.contentSize)

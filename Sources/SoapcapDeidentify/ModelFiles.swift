@@ -30,7 +30,7 @@ public enum ModelFiles {
     /// The app's own folder, whatever SOAPCAP_DEIDENTIFY_MODEL says: the
     /// only one Remove deletes.
     public static var ownDirectory: URL {
-        URL.applicationSupportDirectory.appending(path: "Soapcap/deidentify-model", directoryHint: .isDirectory)
+        URL.applicationSupportDirectory.appending(path: "Soapcap Relay/deidentify-model", directoryHint: .isDirectory)
     }
 
     /// Whether SOAPCAP_DEIDENTIFY_MODEL names the folder, in place of the app's own.

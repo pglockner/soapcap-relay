@@ -200,7 +200,7 @@ final class SessionModelTests: XCTestCase {
         XCTAssertTrue(m.transcriptIsDeidentified)
         XCTAssertEqual(m.transcriptFile.text, """
             Transcript, under 1 minute, telehealth
-            De-identified by Soapcap, which is best effort: read it through before sharing it.
+            De-identified by Soapcap Relay, which is best effort: read it through before sharing it.
 
             [00:00]
             Therapist: hi [FIRST_NAME_1]
@@ -620,14 +620,14 @@ final class SessionModelTests: XCTestCase {
         XCTAssertEqual(SessionModel.words(m.transcript), 150)
         XCTAssertEqual(m.notice, "Transcript: 1 identifying detail replaced (date)\n" + noNames)
         XCTAssertEqual(m.transcriptFile.text.split(separator: "\n")[1],
-                       "De-identified by Soapcap, which found no names in it: read it through before sharing it.")
+                       "De-identified by Soapcap Relay, which found no names in it: read it through before sharing it.")
     }
 
     func testAShortTranscriptWithNoNameFoundDoesNot() async {
         let m = await deidentifiedWithoutNames(149)
         XCTAssertEqual(m.notice, "Transcript: 1 identifying detail replaced (date)")
         XCTAssertEqual(m.transcriptFile.text.split(separator: "\n")[1],
-                       "De-identified by Soapcap, which is best effort: read it through before sharing it.")
+                       "De-identified by Soapcap Relay, which is best effort: read it through before sharing it.")
     }
 
     func testATranscriptNotDeidentifiedNeverSaysNoNamesWereFound() async {

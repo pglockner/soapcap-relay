@@ -3,8 +3,8 @@ import SwiftUI
 
 // The checks screen, which is also the setup screen on a first run.
 
-private let ready = [Check("Microphone", .ok, "Soapcap can hear your side."),
-                     Check("Call audio", .ok, "Soapcap can hear what the Mac is playing."),
+private let ready = [Check("Microphone", .ok, "Relay can hear your side."),
+                     Check("Call audio", .ok, "Relay can hear what the Mac is playing."),
                      Check("Speech recognition", .ok, "Ready for en-US, on this Mac only.")]
 
 #Preview("Checks, all ready") {
@@ -26,10 +26,10 @@ private let ready = [Check("Microphone", .ok, "Soapcap can hear your side."),
 #Preview("Checks, first run") {
     sampleScreen {
         $0.phase = .checks([
-            Check("Microphone", .warning, "Needed to hear your side. macOS will ask whether Soapcap may use the microphone; choose Allow.",
+            Check("Microphone", .warning, "Needed to hear your side. macOS will ask whether Relay may use the microphone; choose Allow.",
                   fix: .init(label: "Allow the microphone", action: .askForMicrophone)),
             Check("Call audio", .warning,
-                  "Needed to hear the other side. macOS will ask whether Soapcap may record your system audio; choose Allow. Only sound is heard, never the screen, and none of it is kept.",
+                  "Needed to hear the other side. macOS will ask whether Relay may record your system audio; choose Allow. Only sound is heard, never the screen, and none of it is kept.",
                   fix: .init(label: "Allow call audio", action: .askForCallAudio)),
             ready[2],
             ModelSetup.check(state: .missing),

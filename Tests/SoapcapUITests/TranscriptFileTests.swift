@@ -14,7 +14,7 @@ final class TranscriptFileTests: XCTestCase {
                                   about: "53 minutes, telehealth")
         XCTAssertEqual(file.text, """
             Transcript, 53 minutes, telehealth
-            De-identified by Soapcap, which is best effort: read it through before sharing it.
+            De-identified by Soapcap Relay, which is best effort: read it through before sharing it.
 
             [00:00]
             Therapist: hi

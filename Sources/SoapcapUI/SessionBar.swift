@@ -11,7 +11,7 @@ struct SessionBar: ToolbarContent {
             HStack(spacing: 7) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 22, height: 22)
                     .accessibilityHidden(true)
-                Text("Soapcap").font(.headline)
+                Text("Soapcap Relay").font(.headline)
             }
             .padding(.trailing, 4)
             // A bar item takes the clicks that land on it; the name gives them
@@ -31,7 +31,7 @@ struct SessionBar: ToolbarContent {
                 .foregroundStyle(m.needsAttention ? AnyShapeStyle(.orange) : AnyShapeStyle(.primary))
                 .disabled(!m.canCheck)
                 .help(m.needsAttention ? "Something needs attention. Click to see what"
-                      : "Check that Soapcap can hear both sides")
+                      : "Check that Relay can hear both sides")
                 .accessibilityValue(m.needsAttention ? "needs attention" : "")
             SettingsLink { Label("Settings", systemImage: "gearshape") }
                 .help("Settings")

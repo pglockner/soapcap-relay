@@ -92,7 +92,7 @@ public enum Transcript {
         guard segments.contains(where: { $0.speaker == mic }),
               !segments.contains(where: { $0.speaker == system }) else { return nil }
         return "Heard your side (\(mic)) but nothing from the other party (\(system)). "
-            + "Use Check to see whether Soapcap can hear what the Mac is playing."
+            + "Use Check to see whether Relay can hear what the Mac is playing."
     }
 
     /// The distinct lowercased ASCII words of `text`.

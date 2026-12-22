@@ -29,13 +29,13 @@ struct Uninstaller {
 
     /// Whose folders and settings these are: the app's, also for a copy run
     /// from the package, which has no Info.plist to say so.
-    static func identity(of bundle: Bundle) -> String { bundle.bundleIdentifier ?? "com.jukenzie.soapcap" }
+    static func identity(of bundle: Bundle) -> String { bundle.bundleIdentifier ?? "com.jukenzie.soapcap-relay" }
 
     /// Where macOS files what the app fetches. The app has no use for it.
     var cache: URL { library.appending(path: "Caches/\(bundleID)") }
 
     /// The model it downloaded.
-    var models: URL { library.appending(path: "Application Support/Soapcap") }
+    var models: URL { library.appending(path: "Application Support/Soapcap Relay") }
 
     /// Every place the app, or macOS on its behalf, may have put something.
     var places: [URL] {
@@ -61,7 +61,7 @@ struct Uninstaller {
     }
 
     var summary: String {
-        "This removes the model Soapcap downloaded (\(bytes.formatted(.byteCount(style: .file)))), its settings, and its Microphone and System Audio Recording permissions, then moves Soapcap to the Trash."
+        "This removes the model Soapcap Relay downloaded (\(bytes.formatted(.byteCount(style: .file)))), its settings, and its Microphone and System Audio Recording permissions, then moves Soapcap Relay to the Trash."
     }
 
     /// Deletes the leftovers, and returns any that would not go.
@@ -80,13 +80,13 @@ struct Uninstaller {
 /// The button in Settings that removes the app and everything it put on the Mac.
 struct UninstallButton: View {
     var body: some View {
-        Button { ask() } label: { Text("Uninstall Soapcap…").foregroundStyle(.red) }
+        Button { ask() } label: { Text("Uninstall Soapcap Relay…").foregroundStyle(.red) }
     }
 
     @MainActor private func ask(_ uninstaller: Uninstaller = Uninstaller()) {
         let question = NSAlert()
         question.alertStyle = .warning
-        question.messageText = "Uninstall Soapcap?"
+        question.messageText = "Uninstall Soapcap Relay?"
         question.informativeText = uninstaller.summary
         // Beside a destructive button macOS gives Return to neither; Escape is Cancel's.
         question.addButton(withTitle: "Cancel")
@@ -101,7 +101,7 @@ struct UninstallButton: View {
                         // An app opened straight from a download runs from a place it can't be binned from.
                         let last = NSAlert()
                         last.messageText = "One step left"
-                        last.informativeText = "Everything Soapcap downloaded is gone. Drag Soapcap itself to the Trash to finish."
+                        last.informativeText = "Everything Soapcap Relay downloaded is gone. Drag Soapcap Relay itself to the Trash to finish."
                         last.runModal()
                     }
                     // A quit that waited for anything would wait for ever: nothing

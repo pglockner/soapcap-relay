@@ -139,7 +139,7 @@ struct SettingsView: View {
             Section {
                 UninstallButton()
             } footer: {
-                Text("Removes the model Soapcap downloaded, its settings and its permissions, then moves Soapcap to the Trash. It asks first.")
+                Text("Removes the model Soapcap Relay downloaded, its settings and its permissions, then moves Soapcap Relay to the Trash. It asks first.")
                     .foregroundStyle(.secondary)
             }
         }

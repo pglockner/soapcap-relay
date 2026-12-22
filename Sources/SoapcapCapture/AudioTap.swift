@@ -72,7 +72,7 @@ final class AudioTap: @unchecked Sendable {
             // beside it, that device's own microphone, if it has one, comes
             // first in every buffer list.
             guard let device = try system.makeAggregateDevice(description: [
-                kAudioAggregateDeviceNameKey: "Soapcap",
+                kAudioAggregateDeviceNameKey: "Soapcap Relay",
                 kAudioAggregateDeviceUIDKey: UUID().uuidString,
                 kAudioAggregateDeviceIsPrivateKey: true,
                 kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: try tap.uid, kAudioSubTapDriftCompensationKey: true]],

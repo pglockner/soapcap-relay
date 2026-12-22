@@ -11,7 +11,7 @@ struct SessionMenu: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button("Show Soapcap") { show() }
+        Button("Show Soapcap Relay") { show() }
         if m.phase == .paused {
             Button("Resume") { m.resume() }
         } else {

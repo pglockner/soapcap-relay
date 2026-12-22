@@ -20,8 +20,8 @@ struct TranscriptFile: FileDocument {
         let body = MinuteIndex(text: transcript, times: times, pauses: pauses)?.plainText ?? transcript
         text = """
             Transcript, \(about)
-            \(noNamesFound ? "De-identified by Soapcap, which found no names in it: read it through before sharing it."
-                : "De-identified by Soapcap, which is best effort: read it through before sharing it.")
+            \(noNamesFound ? "De-identified by Soapcap Relay, which found no names in it: read it through before sharing it."
+                : "De-identified by Soapcap Relay, which is best effort: read it through before sharing it.")
 
             \(body)
 

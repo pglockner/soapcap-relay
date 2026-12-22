@@ -61,8 +61,8 @@ final class BetaAndHelpTests: XCTestCase {
         XCTAssertEqual(url.scheme, "mailto")
         XCTAssertFalse(url.absoluteString.contains(" "))
         let items = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
-        XCTAssertEqual(items.first { $0.name == "subject" }?.value, "Soapcap 0.11.0 (149): a problem")
+        XCTAssertEqual(items.first { $0.name == "subject" }?.value, "Soapcap Relay 0.11.0 (149): a problem")
         let body = try XCTUnwrap(items.first { $0.name == "body" }?.value)
-        XCTAssertTrue(body.contains("Soapcap 0.11.0 (149)\nmacOS Version 26.1 (Build 25B78)\nMemory 16 GB"))
+        XCTAssertTrue(body.contains("Soapcap Relay 0.11.0 (149)\nmacOS Version 26.1 (Build 25B78)\nMemory 16 GB"))
     }
 }

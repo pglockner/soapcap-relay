@@ -18,7 +18,7 @@ public enum ModelInstallError: Error, LocalizedError, Equatable {
 /// The download is the only time the app uses the network; it sends no session data.
 public struct ModelInstaller: Sendable {
     var files = ModelFiles.pinned
-    var directory = ModelFiles.directory
+    var directory = ModelFiles.ownDirectory
     var session = URLSession.shared
 
     public init() {}

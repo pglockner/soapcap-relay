@@ -20,13 +20,13 @@ public enum CaptureError: Error, LocalizedError, Equatable {
         case .unsupportedLocale(let id): "Speech recognition does not support the language \"\(id)\"."
         case .noAudioFormat: "No audio format is available for speech recognition."
         case .microphoneDenied:
-            "Soapcap isn't allowed to use the microphone. Turn on Soapcap in System Settings > Privacy & Security > Microphone, then quit and reopen Soapcap."
+            "Soapcap Relay isn't allowed to use the microphone. Turn on Soapcap Relay in System Settings > Privacy & Security > Microphone, then quit and reopen Soapcap Relay."
         case .noMicrophone:
-            "Soapcap can't find a working microphone. Connect one, such as a headset or AirPods, and start again."
+            "Soapcap Relay can't find a working microphone. Connect one, such as a headset or AirPods, and start again."
         case .callAudioDenied:
-            "Soapcap can't hear the call. Turn on Soapcap in System Settings > Privacy & Security > Screen & System Audio Recording, under System Audio Recording Only, then start again."
+            "Soapcap Relay can't hear the call. Turn on Soapcap Relay in System Settings > Privacy & Security > Screen & System Audio Recording, under System Audio Recording Only, then start again."
         case .callAudioFailed(let why):
-            "Soapcap couldn't start listening to what the Mac is playing (\(why))."
+            "Soapcap Relay couldn't start listening to what the Mac is playing (\(why))."
         }
     }
 }

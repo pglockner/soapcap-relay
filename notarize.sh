@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Has Apple notarize a built Soapcap.app and attaches the ticket to it, so
+# Has Apple notarize a built Soapcap Relay.app and attaches the ticket to it, so
 # that it opens on another Mac without a warning. This uploads the app to
-# Apple. Usage: notarize.sh [APP]   (default build/Soapcap.app)
+# Apple. Usage: notarize.sh [APP]   (default build/Soapcap Relay.app)
 # What is left is a zip to ship beside where the app was. The app itself is
 # then removed, since the zip holds it, ticket and all, and a second copy
 # would show up in Spotlight; unzip it to run it.
 # The app must be signed with a Developer ID Application identity (see
 # build.sh). Credentials come from a keychain profile made once with
 #   xcrun notarytool store-credentials soapcap-notary --apple-id … --team-id …
-# SOAPCAP_NOTARY_PROFILE names a different profile.
+# RELAY_NOTARY_PROFILE names a different profile.
 set -eu
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-app="${1:-$here/build/Soapcap.app}"
-profile="${SOAPCAP_NOTARY_PROFILE:-soapcap-notary}"
+app="${1:-$here/build/Soapcap Relay.app}"
+profile="${RELAY_NOTARY_PROFILE:-soapcap-notary}"
 
 die() { echo "notarize.sh: $*" >&2; exit 1; }
 [ -d "$app" ] || die "no app at $app"

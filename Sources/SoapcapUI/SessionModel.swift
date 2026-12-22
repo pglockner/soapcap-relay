@@ -288,7 +288,7 @@ final class SessionModel: ObservableObject {
         transcript = Transcript.render(turns)
         lineTimes = turns.map { Int($0.start) }
         guard !transcript.isEmpty else {
-            phase = .error("No speech was captured.\n\nUse Check permissions to see whether Soapcap can use the microphone and hear the call.")
+            phase = .error("No speech was captured.\n\nUse Check permissions to see whether Relay can use the microphone and hear the call.")
             return
         }
         notes = Transcript.oneSidedNotice(segments, mic: labels.mic, system: labels.system).map { [$0] } ?? []

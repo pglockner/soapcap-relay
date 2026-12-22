@@ -34,6 +34,6 @@ import SwiftUI
 
 #Preview("Error") {
     sampleScreen {
-        $0.phase = .error("Soapcap can't use the microphone. Turn it on for Soapcap in System Settings > Privacy & Security > Microphone, then quit and reopen Soapcap.")
+        $0.phase = .error("Relay can't use the microphone. Turn it on for Soapcap Relay in System Settings > Privacy & Security > Microphone, then quit and reopen Soapcap Relay.")
     }
 }

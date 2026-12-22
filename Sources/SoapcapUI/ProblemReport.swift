@@ -16,12 +16,12 @@ struct ProblemReport {
                       memoryGB: Int(ProcessInfo.processInfo.physicalMemory >> 30))
     }
 
-    var subject: String { "Soapcap \(version.text): a problem" }
+    var subject: String { "Soapcap Relay \(version.text): a problem" }
 
     /// This copy and this Mac, a line each.
     var details: String {
         """
-        Soapcap \(version.text)
+        Soapcap Relay \(version.text)
         macOS \(macOS)
         Memory \(memoryGB) GB
         """

@@ -38,12 +38,12 @@ public enum Readiness {
     static func microphone(_ status: AVAuthorizationStatus) -> Check {
         switch status {
         case .authorized:
-            return Check("Microphone", .ok, "Soapcap can hear your side.")
+            return Check("Microphone", .ok, "Relay can hear your side.")
         case .notDetermined:
-            return Check("Microphone", .warning, "Needed to hear your side. macOS will ask whether Soapcap may use the microphone; choose Allow.",
+            return Check("Microphone", .warning, "Needed to hear your side. macOS will ask whether Soapcap Relay may use the microphone; choose Allow.",
                          fix: Check.Fix(label: "Allow the microphone", action: .askForMicrophone))
         default:
-            return Check("Microphone", .failed, "Turn on Soapcap under Microphone, and choose Quit & Reopen when macOS offers it: Soapcap only sees the change once it has been reopened. Check again won't show it before then.",
+            return Check("Microphone", .failed, "Turn on Soapcap Relay under Microphone, and choose Quit & Reopen when macOS offers it: Relay only sees the change once it has been reopened. Check again won't show it before then.",
                          fix: Check.Fix(label: "Open Microphone settings", url: pane("Privacy_Microphone")))
         }
     }
@@ -51,14 +51,14 @@ public enum Readiness {
     static func callAudio(_ access: CallAudioAccess) -> Check {
         switch access {
         case .allowed:
-            return Check("Call audio", .ok, "Soapcap can hear what the Mac is playing.")
+            return Check("Call audio", .ok, "Relay can hear what the Mac is playing.")
         case .notAsked:
             return Check("Call audio", .warning,
-                         "Needed to hear the other side. macOS will ask whether Soapcap may record your system audio; choose Allow. Only sound is heard, never the screen, and none of it is kept.",
+                         "Needed to hear the other side. macOS will ask whether Soapcap Relay may record your system audio; choose Allow. Only sound is heard, never the screen, and none of it is kept.",
                          fix: Check.Fix(label: "Allow call audio", action: .askForCallAudio))
         case .refused:
             return Check("Call audio", .failed,
-                         "Soapcap can't hear what the Mac is playing, so the other side of a call would be missing. Turn on Soapcap under System Audio Recording Only. If macOS offers Quit & Reopen, Later will do. Then choose Check again.",
+                         "Relay can't hear what the Mac is playing, so the other side of a call would be missing. Turn on Soapcap Relay under System Audio Recording Only. If macOS offers Quit & Reopen, Later will do. Then choose Check again.",
                          fix: Check.Fix(label: "Open System Audio settings", url: callAudioPane))
         }
     }

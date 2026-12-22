@@ -32,10 +32,10 @@ struct ChecksView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(checks.allSatisfy { status(of: current($0)) == .ok } ? "Everything is ready" : isSetup ? "Set up Soapcap" : "Some things need attention")
+            Text(checks.allSatisfy { status(of: current($0)) == .ok } ? "Everything is ready" : isSetup ? "Set up Soapcap Relay" : "Some things need attention")
                 .font(.title2.bold())
             if isSetup {
-                Text("Soapcap needs two permissions from macOS before it can record. Each button below says what you are about to see.")
+                Text("Relay needs two permissions from macOS before it can record. Each button below says what you are about to see.")
                     .fixedSize(horizontal: false, vertical: true)
             }
             ScrollView {

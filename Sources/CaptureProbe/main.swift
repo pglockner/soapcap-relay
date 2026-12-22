@@ -3,7 +3,7 @@
 // With `pause`, the middle third of the time is paused; with `noecho`, the
 // microphone is heard without echo cancellation. `CaptureProbe check`
 // only says whether the Mac's audio can be heard. Run from a terminal, it is
-// the terminal that macOS asks about, not Soapcap.
+// the terminal that macOS asks about, not Relay.
 import Foundation
 import SoapcapCapture
 import SoapcapCore
