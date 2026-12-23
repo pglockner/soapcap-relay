@@ -24,6 +24,8 @@ struct HandoffScreen: View {
                     Spacer()
                     Text("\(text.split(whereSeparator: \.isWhitespace).count.formatted()) words, exactly what will be copied")
                         .foregroundStyle(.secondary)
+                        // In two lines at the smallest width.
+                        .multilineTextAlignment(.trailing)
                 }
                 ReadingText(text: text)
                 notes
