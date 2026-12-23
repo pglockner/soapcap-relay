@@ -102,6 +102,17 @@ final class SpanFilterTests: XCTestCase {
         let pieces = SpanFilter.splitAtLineBreaks([span(text, "12 Elm\nStreet", "STREET_ADDRESS")], in: text)
         XCTAssertEqual(pieces.map { String(text[$0.range]) }, ["12 Elm", "Street"])
     }
+
+    func testAMergedSpanKeepsTheSurerLabelAndASpanInsideChangesNothing() {
+        let text = "call 555 201 4477 today"
+        func labels(_ first: String, _ a: Double, _ second: String, _ b: Double) -> String {
+            let spans = [Span(text.range(of: first)!, "SSN", confidence: a), Span(text.range(of: second)!, "PHONE_NUMBER", confidence: b)]
+            return Redactor.redact(text, SpanFilter.mergingOverlaps(spans)).text
+        }
+        XCTAssertEqual(labels("555 201", 0.6, "201 4477", 0.9), "call [PHONE_NUMBER_1] today")
+        XCTAssertEqual(labels("555 201", 0.9, "201 4477", 0.6), "call [SSN_1] today")
+        XCTAssertEqual(labels("201", 0.9, "555 201 4477", 0.7), "call [PHONE_NUMBER_1] today")
+    }
 }
 
 final class RepeatNamesTests: XCTestCase {

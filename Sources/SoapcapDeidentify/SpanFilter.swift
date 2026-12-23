@@ -29,18 +29,39 @@ public enum SpanFilter {
     /// earliest span at each position, preferring longer then more confident,
     /// and drop anything that overlaps one already kept.
     public static func removingOverlaps(_ spans: [Span]) -> [Span] {
-        let sorted = spans.enumerated().sorted { a, b in
-            if a.element.range.lowerBound != b.element.range.lowerBound { return a.element.range.lowerBound < b.element.range.lowerBound }
-            if a.element.range.upperBound != b.element.range.upperBound { return a.element.range.upperBound > b.element.range.upperBound }
-            if a.element.confidence != b.element.confidence { return a.element.confidence > b.element.confidence }
-            return a.offset < b.offset
-        }
         var kept: [Span] = []
-        for (_, span) in sorted {
+        for span in inOrder(spans) {
             if let last = kept.last, span.range.lowerBound < last.range.upperBound { continue }
             kept.append(span)
         }
         return kept
+    }
+
+    /// Spans that run into each other, made one, so that all either covers
+    /// goes: dropping one of the two would leave its end in the text. The one
+    /// made has the surer one's label. A span inside another is just dropped.
+    public static func mergingOverlaps(_ spans: [Span]) -> [Span] {
+        var kept: [Span] = []
+        for span in inOrder(spans) {
+            guard let last = kept.last, span.range.lowerBound < last.range.upperBound else {
+                kept.append(span)
+                continue
+            }
+            guard span.range.upperBound > last.range.upperBound else { continue }
+            let surer = span.confidence > last.confidence ? span : last
+            kept[kept.count - 1] = Span(last.range.lowerBound..<span.range.upperBound, surer.label, confidence: surer.confidence)
+        }
+        return kept
+    }
+
+    /// By position; at the same start the longer first, then the surer.
+    private static func inOrder(_ spans: [Span]) -> [Span] {
+        spans.enumerated().sorted { a, b in
+            if a.element.range.lowerBound != b.element.range.lowerBound { return a.element.range.lowerBound < b.element.range.lowerBound }
+            if a.element.range.upperBound != b.element.range.upperBound { return a.element.range.upperBound > b.element.range.upperBound }
+            if a.element.confidence != b.element.confidence { return a.element.confidence > b.element.confidence }
+            return a.offset < b.offset
+        }.map(\.element)
     }
 
     /// A span is never allowed to swallow a line break: the caller pairs

@@ -48,7 +48,7 @@ public enum RepeatNames {
             }
         }
 
-        return joined(hits).map { hit in
+        return SpanFilter.mergingOverlaps(hits).map { hit in
             // A plural gets its name's token, whatever it was taken for itself.
             let word = text[hit.range]
             let singular = labels.keys.filter { $0.count < word.count && Removal.same(String($0), String(word)) }.max { $0.count < $1.count }
@@ -114,16 +114,5 @@ public enum RepeatNames {
     private static func parts(of name: Substring) -> [Substring] {
         name.split(whereSeparator: \.isWhitespace).filter { $0.contains(where: joiners.contains) }
             .flatMap { $0.split(whereSeparator: joiners.contains) }
-    }
-
-    /// Spans that share any text, made one.
-    private static func joined(_ spans: [Span]) -> [Span] {
-        spans.sorted { $0.range.lowerBound < $1.range.lowerBound }.reduce(into: []) { all, span in
-            if let last = all.last, span.range.lowerBound < last.range.upperBound {
-                all[all.count - 1].range = last.range.lowerBound..<max(last.range.upperBound, span.range.upperBound)
-            } else {
-                all.append(span)
-            }
-        }
     }
 }
