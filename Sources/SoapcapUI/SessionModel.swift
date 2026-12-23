@@ -455,7 +455,17 @@ final class SessionModel: ObservableObject {
     /// where the answer changes what the screen says.
     func perform(_ action: Check.Fix.Action) {
         if action == .downloadModel { return setup.install() }
-        checkup.perform(action) { [weak self] in self?.diagnose() }
+        checkup.perform(action) { [weak self] in self?.checkAgain() }
+    }
+
+    /// Once something has been done about a check. That may be long after:
+    /// macOS takes its time to ask, and so may the person, who may have gone
+    /// back and begun. So the checks never come up over a session.
+    private func checkAgain() {
+        switch phase {
+        case .idle, .checks: diagnose()
+        default: Task { needsAttention = await checkup.gather().needAttention }
+        }
     }
 
     func newSession() {
