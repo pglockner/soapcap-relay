@@ -16,7 +16,9 @@ struct HandoffScreen: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Picker("Note format", selection: $m.format) {
-                        ForEach(SessionModel.formats, id: \.self) { Text($0.uppercased()).tag($0) }
+                        ForEach(SessionModel.formats, id: \.self) {
+                            Text($0 == SessionModel.noPrompt ? "No prompt" : $0.uppercased()).tag($0)
+                        }
                     }
                     .pickerStyle(.segmented).labelsHidden().fixedSize()
                     Spacer()
@@ -61,7 +63,10 @@ struct HandoffScreen: View {
     private var notes: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let silent = m.silentSide {
-                Text("Nothing was heard from the \(silent.rawValue.lowercased()). The text asks for that side’s sections to be left for you to complete.")
+                let then = m.format == SessionModel.noPrompt
+                    ? "That side of the session is missing."
+                    : "The text asks for that side’s sections to be left for you to complete."
+                Text("Nothing was heard from the \(silent.rawValue.lowercased()). \(then)")
             }
             Text("Treat this as patient information. Paste it only into \(account) covered by a BAA.")
         }

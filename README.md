@@ -2,8 +2,9 @@
 
 A Mac app that transcribes a telehealth session and de-identifies the
 transcript, both on the Mac. Then you hand it off: it gives you a ready-made
-SOAP, DAP or BIRP request with the transcript, to paste into your own AI
-service. The note is written there, not in the app. Based on Soapcap.
+SOAP, DAP or BIRP request with the transcript, or the transcript alone, to
+paste into your own AI service. The note is written there, not in the app.
+Based on Soapcap.
 
 **Beta.** For testing.
 

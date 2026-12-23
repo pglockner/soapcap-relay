@@ -29,7 +29,7 @@ If the model is missing, damaged or fails, the transcript stays on screen and th
 
 ## Handing off
 
-Choose **Hand off**, then SOAP, DAP or BIRP. The screen shows the exact text that will go.
+Choose **Hand off**, then SOAP, DAP or BIRP, or **No prompt** for the transcript alone. The screen shows the exact text that will go.
 
 - **Copy and open ChatGPT** or **Claude** copies the text and opens the app, or the website. Paste with Cmd-V. **Copy only** just copies.
 - **Save as text…** writes the same text to a file you choose.
@@ -37,7 +37,7 @@ Choose **Hand off**, then SOAP, DAP or BIRP. The screen shows the exact text tha
 
 The first time you use a service, it asks whether your account there is covered by a BAA. Leaving a session you haven't copied or saved asks first.
 
-If one side of the call was silent, the screen says so, and the text asks the AI to leave that side's sections for you.
+If one side of the call was silent, the screen says so, and the text asks the AI to leave that side's sections for you (not with **No prompt**).
 
 ## Settings
 

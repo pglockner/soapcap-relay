@@ -480,6 +480,18 @@ final class SessionModelTests: XCTestCase {
         XCTAssertFalse(fine.needsAttention)
     }
 
+    /// With a side silent too: the paragraph about it is part of the prompt,
+    /// so none of it goes.
+    func testNoPromptHandsOverTheTranscriptAloneAndIsRemembered() async {
+        let m = await recording(FakeCapture([Segment(speaker: "Therapist", start: 1, end: 2, id: 1, text: "hi Bob")]))
+        m.stop()
+        await deidentifying(m)
+        XCTAssertEqual(m.silentSide, .client)
+        m.format = SessionModel.noPrompt
+        XCTAssertEqual(m.handoffText?.text, m.transcript)
+        XCTAssertEqual(SessionSettings(defaults: defaults).format, SessionModel.noPrompt)
+    }
+
     /// The window asks each time it appears, and one that comes back has to
     /// show the screen it left.
     func testAWindowThatComesBackDoesNotBringUpTheSetupScreenAgain() async {

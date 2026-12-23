@@ -15,7 +15,10 @@ final class SessionModel: ObservableObject {
     /// The three steps of a session, as the bar across the window shows them.
     enum Stage: Int, CaseIterable { case record, transcript, handoff }
 
-    nonisolated static let formats = ["soap", "dap", "birp"]
+    /// The choice that hands over the transcript with no prompt around it.
+    nonisolated static let noPrompt = "none"
+    /// What can be chosen on Hand off: a note format, or none.
+    nonisolated static let formats = NoteFormat.allCases.map(\.rawValue) + [noPrompt]
     /// How many lines the recording screen's live strip keeps.
     static let liveLimit = 12
 
@@ -394,7 +397,7 @@ final class SessionModel: ObservableObject {
     /// The exact text to hand over, in the chosen format. Nil until the
     /// transcript is de-identified.
     var handoffText: HandoffText? {
-        removal.map { HandoffText(format: NoteFormat(rawValue: format) ?? .soap, transcript: $0.transcript,
+        removal.map { HandoffText(format: NoteFormat(rawValue: format), transcript: $0.transcript,
                                   minutes: elapsed / 60, silent: silentSide) }
     }
 
