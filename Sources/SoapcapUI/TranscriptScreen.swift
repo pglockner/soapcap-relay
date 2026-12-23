@@ -52,6 +52,8 @@ struct TranscriptScreen: View {
             // A field that writes back what it holds has changed nothing.
             set: { text in if text != m.removal?.typed { change { $0.type(text) } } }))
             .textFieldStyle(.roundedBorder)
+            // An unusual name is looked for as typed, not as macOS would have it.
+            .autocorrectionDisabled()
             .frame(width: 210)
             .focused($searching)
             // Return goes on to the next place, and with Shift back.
