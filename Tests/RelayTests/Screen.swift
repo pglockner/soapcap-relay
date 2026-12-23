@@ -96,7 +96,7 @@ final class HiddenWindow: NSWindow {
         return found
     }
 
-    private func words(under root: AnyObject) -> String {
+    func words(under root: AnyObject) -> String {
         all(under: root).flatMap { e -> [String] in
             let value = self.value(of: e) as? String
             let label: String? = e.accessibilityLabel?() ?? nil
@@ -146,6 +146,15 @@ final class HiddenWindow: NSWindow {
         _ = button.element.accessibilityPerformPress?()
         await settle()
         return true
+    }
+
+    /// Chooses the segment of a row of choices that is called `name`.
+    func choose(_ name: String, file: StaticString = #filePath, line: UInt = #line) async {
+        guard let choice = controls.first(where: { $0.role == "AXRadioButton" && $0.name == name }) else {
+            return XCTFail("no choice “\(name)”; there are: \(controls.filter { $0.role == "AXRadioButton" }.map(\.name))", file: file, line: line)
+        }
+        _ = choice.element.accessibilityPerformPress?()
+        await settle(0.2)
     }
 
     /// Presses the button in this place among `buttons`, whatever its name.

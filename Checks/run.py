@@ -16,14 +16,14 @@ import source
 import surface
 from swift_text import ROOT
 
-TAG = "checks-v3"
+TAG = "checks-v4"
 GUARDED = ("check.sh", "Checks", "Tests/RelayTests")
 REQUIREMENTS = {
     "A1": "its own name, ID, settings and folder", "A2": "Soapcap's own things are left alone", "A3": "never called plain Soapcap",
     "B1": "no note engine left", "B2": "a clean copy builds, with no helper program", "B3": "Soapcap's tests still pass",
     "C1": "only de-identified text can be handed off", "C2": "de-identifying always runs", "C3": "a model that fails loses nothing",
     "C4": "the model is part of setup", "C5": "removing what the model missed", "C6": "speaker labels from a list",
-    "C7": "role words stay", "C8": "no names found is said",
+    "C7": "role words stay", "C8": "no names found is said", "C9": "whole names and their plurals go",
     "D1": "shown, copied and saved are one text", "D2": "instructions, session line, transcript", "D3": "a silent side is said",
     "D4": "the copy is private", "D5": "the clipboard is cleared", "D6": "the service is opened", "D7": "the BAA question",
     "D8": "save as text", "D9": "leaving asks first",
@@ -31,10 +31,11 @@ REQUIREMENTS = {
     "F1": "nothing is sent", "F2": "nothing is written", "F3": "the wording is true",
     "G1": "the screens match the mockup", "G2": "names for VoiceOver", "G3": "an hour-long session is quick", "G4": "help and README describe Relay",
     "G5": "version 0.1.0, a beta",
+    "H1": "one window that can be closed and brought back", "H2": "made-up sessions, in a trial build only",
 }
 # What a pass leaves for a person.
 STILL = {"B3": "", "C5": "look at the pictures too", "D6": "Phil tries it for real", "D7": "look at the pictures too",
-         "F3": "Phil reads the text", "G1": "the steps' names only; look at the pictures: ./check.sh --pictures DIR", "G4": "Sertari reads them"}
+         "F3": "Phil reads the text", "G1": "the steps' names only; look at the pictures: ./check.sh --pictures DIR", "G4": "Sertari reads them", "H1": "Phil tries it for real"}
 WORKERS = max(4, (os.cpu_count() or 8) - 2)
 SOAPCAP = Path.home() / "Library/Application Support/Soapcap"
 
@@ -146,7 +147,7 @@ def check(wanted, details, scratch):
     tests = [(i, t) for i, t in relay_tests() if i in wanted]
     needs_build = bool(tests) or bool({"B3", "C1"} & set(wanted))
     with ThreadPoolExecutor(WORKERS) as pool, ThreadPoolExecutor(3) as side:
-        app = side.submit(bundle.problems) if {"A1", "B2", "G5"} & set(wanted) else None
+        app = side.submit(bundle.problems) if {"A1", "B2", "G5", "H2"} & set(wanted) else None
         built = side.submit(build) if needs_build else None
         for identifier, checks in source.CHECKS.items():
             if identifier in wanted:
@@ -164,7 +165,9 @@ def check(wanted, details, scratch):
                 fails[identifier].append("the build fails")
         elif needs_build:
             bench = Bench(scratch)
-            runs = {t: pool.submit(bench.run, "RelayTests", t) for _, t in tests}
+            # One of H2's reads its sessions from the trial build, so they wait for that, behind the others.
+            trial = lambda t: app.result() and bench.run("RelayTests", t, RELAY_TRIAL=str(bundle.TRIAL))
+            runs = {t: pool.submit(trial, t) if i == "H2" else pool.submit(bench.run, "RelayTests", t) for i, t in sorted(tests, key=lambda t: t[0] == "H2")}
             older = inherited_tests() if "B3" in wanted else {}
             theirs = {key: pool.submit(bench.run, *key) for key in older}
             if "C1" in wanted:

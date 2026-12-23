@@ -309,6 +309,23 @@ def g5_version():
     return found
 
 
+# H. The window, and trying the app
+
+def h1_the_clock_leads_back():
+    """The clock's menu is tried without the clock, which would come up in
+    the menu bar: that the clock opens that menu is read here."""
+    app = split(read("Sources/SoapcapUI/App.swift"))[0]
+    return [] if re.search(r"MenuBarExtra\b.*?\{\s*SessionMenu\(", app, re.S) else ["Sources/SoapcapUI/App.swift: the clock in the menu bar doesn't open SessionMenu, which leads back to the window"]
+
+
+def h2_no_other_way_in():
+    found = in_code(r"\bNSOpenPanel\b|\.fileImporter\(|\.onOpenURL\b|\.dropDestination\(|\.onDrop\(|\bDocumentGroup\b|\bNSDocument\w*|\bopenFiles?\b|\bopen urls:", message="opens files of the user's own")
+    found += grep(r"CFBundleDocumentTypes|UTImportedTypeDeclarations", [ROOT / "build.sh"], message="has macOS open files with it")
+    # Nothing but a person at build.sh asks for a trial build.
+    scripts = [p for p in tracked() if p.suffix in (".sh", ".yml") and p.name != "build.sh"]
+    return found + grep(r"^[^#]*RELAY_TEST_SESSIONS=(?!0\b)", scripts, message="makes a trial build")
+
+
 CHECKS = {
     "A1": [a1_its_own_id], "A2": [a2_nothing_of_soapcaps], "A3": [a3_its_own_name],
     "B1": [b1_no_note_engine], "B2": [b2_script_adds_no_helper, b2_starts_no_program],
@@ -316,6 +333,7 @@ CHECKS = {
     "D5": [d_quit_knows_the_session], "D8": [d8_one_way_to_save], "D9": [d_quit_knows_the_session],
     "F1": [f1_nothing_is_sent], "F2": [f2_nothing_is_written], "F3": [f3_true_wording],
     "G4": [g4_leftovers, g4_credits_match], "G5": [g5_version],
+    "H1": [h1_the_clock_leads_back], "H2": [h2_no_other_way_in],
 }
 
 if __name__ == "__main__":

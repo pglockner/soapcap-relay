@@ -1,5 +1,6 @@
 import SoapcapCore
 import SoapcapDeidentify
+import SoapcapNote
 import SwiftUI
 import XCTest
 @testable import SoapcapUI
@@ -296,7 +297,7 @@ import XCTest
     }
 
     func testC5_theBarOffersAnotherWayOfWritingItBeforeItSaysItIsNotThere() async {
-        let desk = Desk(["Therapist: How is Mc Donald?", "Client: Well. pat smith is too, and Pat."])
+        let desk = Desk(["Therapist: How is Mc Donald?", "Client: Quite well. pat smith is too, and Pat."])
         await desk.session()
         let screen = await desk.screen()
         func said(_ typed: String) async -> (offers: [String], isMissing: Bool) {
@@ -312,6 +313,10 @@ import XCTest
         let name = await said("pat smith")
         XCTAssertEqual(name.offers.count, 1)
         XCTAssertTrue(name.offers.first?.contains("Pat") == true, "\(name.offers)")
+        // Nothing but small letters, in what is typed and where the words stand.
+        let small = await said("well too")
+        XCTAssertEqual(small.offers.count, 2, "\(small.offers)")
+        XCTAssertFalse(small.isMissing, "its words are there, each on its own")
         let nothing = await said("MacDonald")
         XCTAssertEqual(nothing.offers, [])
         XCTAssertTrue(nothing.isMissing)
@@ -454,11 +459,12 @@ import XCTest
         let desk = Desk()
         let screen = await desk.handOff()
         let m = desk.model!
-        for format in SessionModel.formats {
-            m.format = format
-            await screen.settle(0.2)
+        var texts: Set<String> = []
+        for format in Self.choices {
+            await screen.choose(format)
             let text = try XCTUnwrap(m.handoffText?.text)
             XCTAssertFalse(text.isEmpty)
+            texts.insert(text)
             XCTAssertTrue(squeezed(screen.text).contains(squeezed(text)), "\(format): the screen doesn't show the whole text")
             await desk.copy(on: screen)
             XCTAssertEqual(desk.clipboardText, text, "\(format): what is copied")
@@ -467,9 +473,12 @@ import XCTest
             try m.save(to: file)
             XCTAssertEqual(try Data(contentsOf: file), Data(text.utf8), "\(format): what is saved")
         }
-        let texts = Set(SessionModel.formats.map { format in m.format = format; return m.handoffText?.text ?? "" })
-        XCTAssertEqual(texts.count, 3, "each format has its own")
+        XCTAssertEqual(texts.count, 4, "each choice has its own")
+        XCTAssertEqual(screen.controls.filter { $0.role == "AXRadioButton" }.map(\.name), Self.choices, "the choices, in order")
     }
+
+    /// What can be chosen on Hand off.
+    private static let choices = ["SOAP", "DAP", "BIRP", "No prompt"]
 
     /// Command-C would make a copy that isn't marked as private.
     func testD1_theTextCannotBeSelected() async {
@@ -478,10 +487,9 @@ import XCTest
         XCTAssertFalse(known.selectable.isEmpty, "text that can be selected isn't recognized, so this shows nothing")
         let desk = Desk()
         let screen = await desk.handOff()
-        for format in SessionModel.formats {
-            desk.model.format = format
-            await screen.settle(0.2)
-            XCTAssertTrue(screen.text.contains("TRANSCRIPT:"), "the text isn't on the screen")
+        for format in Self.choices {
+            await screen.choose(format)
+            XCTAssertTrue(screen.text.contains("Sam came on Sunday"), "\(format): the text isn't on the screen")
             XCTAssertEqual(screen.selectable, [], format)
         }
     }
@@ -492,6 +500,46 @@ import XCTest
         let text = try XCTUnwrap(desk.model.handoffText?.text)
         XCTAssertTrue(text.contains("\n53 minutes, telehealth\n"))
         XCTAssertTrue(text.hasSuffix("TRANSCRIPT:\nTherapist: Hi [FIRST_NAME_1], how was the week with Sam?\nClient: Fine. Sam came on Sunday, and [FIRST_NAME_1]'s sister too."))
+    }
+
+    func testD2_noPromptIsTheTranscriptAndNothingElse() async throws {
+        let whole = "Therapist: Hi [FIRST_NAME_1], how was the week with Sam?\nClient: Fine. Sam came on Sunday, and [FIRST_NAME_1]'s sister too."
+        let desk = Desk()
+        let screen = await desk.handOff()
+        await screen.choose("No prompt")
+        XCTAssertEqual(desk.model.handoffText?.text, whole)
+        XCTAssertFalse(screen.text.contains("TRANSCRIPT:") || screen.text.contains("telehealth"), "the screen still shows some of the prompt")
+        // What is taken out by hand is gone from it too.
+        await remove("Sam", on: screen, of: desk)
+        await screen.pressExpected("Hand off")
+        XCTAssertEqual(desk.model.handoffText?.text, whole.replacingOccurrences(of: "Sam", with: "[REMOVED_1]"))
+
+        // The app opened again, with the same settings.
+        let again = Desk(defaults: desk.defaults)
+        let later = await again.handOff()
+        XCTAssertEqual(again.model.handoffText?.text, whole, "the choice isn't remembered")
+        // Nor does it stick: another choice has its prompt back.
+        await later.choose("BIRP")
+        XCTAssertTrue(again.model.handoffText?.text.contains("\n53 minutes, telehealth\n") == true)
+        let last = Desk(defaults: desk.defaults)
+        _ = await last.handOff()
+        XCTAssertEqual(last.model.handoffText?.text, again.model.handoffText?.text, "nor is that one")
+    }
+
+    func testD3_withNoPromptItWarnsAndNothingIsAskedOfTheAI() async {
+        for (heard, silent) in [("Therapist", "Client"), ("Client", "Therapist")] {
+            let desk = Desk(["\(heard): Hi Bob, are you there?"])
+            let screen = await desk.handOff()
+            await screen.choose("No prompt")
+            let text = desk.model.handoffText?.text ?? ""
+            XCTAssertEqual(text, "\(heard): Hi [FIRST_NAME_1], are you there?", "the transcript alone, whoever was silent")
+            let around = screen.text.replacingOccurrences(of: text, with: "").replacingOccurrences(of: "’", with: "'")
+            let warning = around.components(separatedBy: "\n").first { $0.localizedCaseInsensitiveContains(silent) } ?? ""
+            XCTAssertTrue(["nothing", "no speech", "silent", "not heard", "wasn't heard"].contains { warning.localizedCaseInsensitiveContains($0) }, "it doesn't warn that nothing was heard from the \(silent)")
+            for claim in ["asks", "asked", "tells", "told", "section", "complete"] {
+                XCTAssertFalse(warning.localizedCaseInsensitiveContains(claim), "the text asks for nothing, and the screen says “\(warning)”")
+            }
+        }
     }
 
     func testD3_aSilentSideIsWarnedOfAndToldToTheAI() async throws {
@@ -518,6 +566,18 @@ import XCTest
         XCTAssertTrue(desk.clipboard.types?.contains(NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")) == true, "clipboard managers aren't told it is private")
         XCTAssertEqual(ClipboardWatch.last(for: desk.clipboard), .currentHostOnly, "Universal Clipboard can take it to another device")
         XCTAssertEqual(desk.clipboard.pasteboardItems?.count, 1)
+    }
+
+    /// The transcript alone is as private as with a prompt around it.
+    func testD4_soIsACopyWithNoPrompt() async {
+        let desk = Desk()
+        let screen = await desk.handOff()
+        await screen.choose("No prompt")
+        ClipboardWatch.start()
+        await desk.copy(on: screen)
+        XCTAssertTrue(desk.clipboardText.hasPrefix("Therapist: Hi [FIRST_NAME_1]"), "the transcript wasn't copied")
+        XCTAssertTrue(desk.clipboard.types?.contains(NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")) == true, "clipboard managers aren't told it is private")
+        XCTAssertEqual(ClipboardWatch.last(for: desk.clipboard), .currentHostOnly, "Universal Clipboard can take it to another device")
     }
 
     func testD8_theFileHoldsTheTextToHandOver() async throws {
@@ -617,16 +677,34 @@ import XCTest
         }
     }
 
+    func testD5_aCopyWithNoPromptIsClearedLikeAnyOther() async {
+        for way in ["request", "new session", "quit", "removing", "undoing"] {
+            let desk = Desk()
+            let screen = await desk.handOff()
+            await screen.choose("No prompt")
+            if way == "undoing" { await remove("Sam", on: screen, of: desk); await screen.pressExpected("Hand off") }
+            await desk.copy(on: screen)
+            XCTAssertTrue(desk.clipboardText.contains("came on Sunday"), "\(way): nothing was copied, so this shows nothing")
+            switch way {
+            case "request": await screen.pressExpected("Clear clipboard")
+            case "new session": await screen.pressExpected("New session")
+            case "quit": _ = await quit(desk, saying: true)
+            case "removing": await remove("Sam", on: screen, of: desk)
+            default: desk.model.go(to: .transcript); await screen.settle(0.2); await screen.pressExpected("Undo")
+            }
+            XCTAssertEqual(desk.clipboardText.trimmingCharacters(in: .whitespaces), "", "\(way): the session is still on the clipboard")
+        }
+    }
+
     func testD5_clearClipboardStaysWhileTheTextIsThere() async {
         let desk = Desk()
         let screen = await desk.handOff()
         XCTAssertNil(screen.button("Clear clipboard"), "nothing has been copied yet")
-        desk.model.format = "soap"
+        await screen.choose("SOAP")
         await desk.copy(on: screen)
         let copied = desk.clipboardText
-        for format in ["dap", "birp", "soap", "dap"] {
-            desk.model.format = format
-            await screen.settle(0.2)
+        for format in ["DAP", "No prompt", "BIRP", "SOAP", "No prompt"] {
+            await screen.choose(format)
             XCTAssertNotNil(screen.button("Clear clipboard"), "it is gone after \(format) was chosen")
             XCTAssertTrue(desk.clipboardText == copied, "choosing \(format) changed the clipboard")
         }
@@ -759,7 +837,40 @@ import XCTest
         XCTAssertNotNil(later.question, "and Cancel is not")
     }
 
+    func testD7_withNoPromptItAsksAllTheSame() async {
+        let desk = Desk()
+        let screen = await desk.handOff()
+        await screen.choose("No prompt")
+        XCTAssertTrue(screen.text.contains("BAA"), "the reminder isn't there")
+        await screen.pressExpected("Copy and open ChatGPT")
+        XCTAssertTrue(screen.question?.contains("BAA") == true, "it doesn't ask about the account")
+        await screen.answer(cancel: true)
+        XCTAssertEqual(desk.clipboardText, "", "nothing is copied after Cancel")
+        await screen.pressExpected("Copy and open ChatGPT")
+        await screen.answer(cancel: false)
+        XCTAssertEqual(desk.heldAtOpening, desk.model.transcript, "the transcript is copied before it opens")
+        XCTAssertEqual(desk.openedPages.count, 1)
+        XCTAssertNil(desk.openedPages.first?.query(), "the address carries something")
+    }
+
     // MARK: D9: leaving
+
+    func testD9_aCopyOrAFileWithNoPromptCountsAsHandedOff() async throws {
+        for way in ["copied", "saved"] {
+            let desk = Desk()
+            let screen = await desk.handOff()
+            await screen.choose("No prompt")
+            let before = await quit(desk, saying: false)
+            XCTAssertEqual(before.asked, 1, "nothing was handed off yet, and it doesn't ask")
+            let file = FileManager.default.temporaryDirectory.appending(path: "relay-\(UUID().uuidString).txt")
+            defer { try? FileManager.default.removeItem(at: file) }
+            if way == "copied" { await desk.copy(on: screen) } else { try desk.model.save(to: file) }
+            await screen.settle(0.2)
+            await screen.pressExpected("New session")
+            XCTAssertNil(screen.question, "\(way): there is nothing to lose")
+            XCTAssertEqual(desk.model.phase, .idle)
+        }
+    }
 
     func testD9_leavingWhatWasNotHandedOffOrSavedAsksFirst() async throws {
         let desk = Desk()
@@ -890,6 +1001,136 @@ import XCTest
             await screen.pressExpected("New session")
             XCTAssertNil(screen.question, "\(way): there is nothing to lose")
             XCTAssertEqual(desk.model.phase, .idle)
+        }
+    }
+
+    // MARK: H1: the window closed, and back
+
+    /// While a session is being heard, which the app itself isn't run
+    /// through: its clock would come up in the menu bar.
+    func testH1_aRecordingGoesOnWithTheWindowClosed() async {
+        for state in ["recording", "paused", "transcribing"] {
+            let desk = Desk()
+            desk.checks = [Check("Microphone", .failed, "Not allowed.")]
+            var window: Screen? = await desk.screen()
+            await window?.press("Start session")
+            let m = desk.model!
+            await waitUntil("recording") { m.phase == .recording }
+            if state == "paused" { m.pause() }
+            if state == "transcribing" { desk.call.isSlowToStop = true; m.stop(); await waitUntil("the call to be stopping") { desk.call.stops == 1 } }
+            let phase = m.phase, stops = desk.call.stops
+            // Gone, and all its views with it.
+            window?.window.contentView = nil
+            window = nil
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            XCTAssertEqual(m.phase, phase, "\(state): closing the window changed it")
+            XCTAssertEqual(desk.call.stops, stops, "\(state): closing the window stopped the listening")
+            let asked = await quit(desk, saying: false)
+            XCTAssertEqual(asked.asked, 1, "\(state): Quit doesn't ask with the window closed")
+            XCTAssertFalse(asked.left)
+
+            // A window that opens has the Mac looked over, as the app has it do.
+            let back = await desk.screen()
+            m.setUpIfNeeded()
+            await back.settle(0.3)
+            XCTAssertEqual(m.phase, phase, "\(state): it came back on another screen")
+            if state != "transcribing" { XCTAssertNotNil(back.button("Stop"), "\(state): it can't be stopped from the window that came back") }
+            desk.call.isSlowToStop = false
+            m.stop()
+            await waitUntil("\(state): its transcript") { m.phase == .transcript && m.removal != nil }
+            XCTAssertEqual(m.removal?.transcript.lines.count, 2, "\(state): all of it")
+        }
+    }
+
+    /// The app's own window, once closed, keeps its views where nothing is on
+    /// the screen. So here they really go, and new ones come.
+    func testH1_whatTheWindowDoesAsItClosesAndOpensChangesNothing() async throws {
+        for state in ["ready", "the transcript", "Hand off, copied"] {
+            let desk = Desk()
+            desk.checks = [Check("Microphone", .failed, "Not allowed.")]
+            let m = desk.model!
+            var window: Screen? = await desk.screen()
+            // The first launch: the checks come up, and someone goes on from there.
+            m.setUpIfNeeded()
+            await waitUntil("the checks") { if case .checks = m.phase { true } else { false } }
+            m.back()
+            if state != "ready" {
+                m.removal = Removal(try await deidentified(Desk.bob, finding: Desk.names))
+                m.phase = .transcript
+                m.removal?.type("Sam"); m.removal?.remove(); m.removal?.type("Sunday")
+            }
+            if state.hasSuffix("copied") { m.go(to: .handoff); m.service = .copyOnly; m.handOff() }
+            await window?.settle(0.2)
+            XCTAssertEqual(m.phase, state == "ready" ? .idle : state.hasSuffix("copied") ? .handoff : .transcript, "\(state): where it is to begin with")
+            let phase = m.phase, removal = m.removal, held = desk.clipboard.string(forType: .string)
+            XCTAssertEqual(held != nil, state.hasSuffix("copied"), "\(state): what the clipboard holds to begin with")
+
+            window?.window.contentView = nil
+            window = nil
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            XCTAssertTrue(m.phase == phase && m.removal == removal, "\(state): closing the window changed the session")
+            XCTAssertEqual(desk.clipboard.string(forType: .string), held, "\(state): closing the window changed the clipboard")
+
+            let back = await desk.screen()
+            m.setUpIfNeeded()
+            await back.settle(0.3)
+            XCTAssertEqual(m.phase, phase, "\(state): it came back on another screen")
+            XCTAssertTrue(m.removal == removal, "\(state): the session isn't as it was")
+            XCTAssertEqual(desk.clipboard.string(forType: .string), held, "\(state): the clipboard isn't as it was")
+        }
+    }
+
+    // MARK: H2: a made-up session
+
+    private static let samples = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "Fixtures/sessions")
+
+    /// Each arrives whole, as if it had been heard, and goes the way of any session.
+    func testH2_aMadeUpSessionIsTakenUpAsStopDoes() async throws {
+        let sessions = TestSession.all(in: Self.samples)
+        XCTAssertEqual(sessions.count, 8)
+        for session in sessions {
+            let file = try String(contentsOf: session.id, encoding: .utf8)
+            let desk = Desk(finding: ["Theo": "FIRST_NAME"])
+            let m = desk.model!
+            session.load(into: m)
+            await waitUntil("\(session.name) to be de-identified") { m.phase == .transcript && m.removal != nil }
+            // Its words as de-identifying leaves them; turns of one speaker may have been joined.
+            func said(_ text: String) -> [Substring] { text.replacing(#/(?m)^(Therapist|Client): /#, with: "").split(whereSeparator: \.isWhitespace) }
+            let expected = said(try await Deidentifier(detector: desk.detector).transcript(file).text), arrived = said(m.transcript)
+            let parting = zip(arrived, expected).first { $0 != $1 }.map { "“\($0)”, not “\($1)”" } ?? "\(arrived.count) words, not \(expected.count)"
+            XCTAssertTrue(arrived == expected, "\(session.name): it doesn't arrive whole: \(parting)")
+            XCTAssertNil(m.silentSide, "\(session.name): both sides were heard")
+            m.format = "soap"
+            XCTAssertTrue(m.handoffText?.text.contains("\n\(SessionLine.line(minutes: session.minutes))\n") == true, "\(session.name): its length")
+            XCTAssertEqual(desk.call.starts, 0, "nothing is listened to")
+            let end = await quit(desk, saying: false)
+            XCTAssertEqual(end.asked, 1, "\(session.name): it is a session to lose like any other")
+        }
+        // Nor does it get round the model.
+        let desk = Desk(files: .absent)
+        sessions[0].load(into: desk.model)
+        await waitUntil("the transcript") { desk.model.phase == .transcript }
+        await assertNothingGetsOut(desk, "without the model")
+    }
+
+    func testH2_onlyFromTheReadyScreen() async throws {
+        let session = try XCTUnwrap(TestSession.all(in: Self.samples).first)
+        let states: [(String, (Desk) async -> Void)] = [
+            ("recording", { await $0.start(); let m = $0.model!; await waitUntil("recording") { m.phase == .recording } }),
+            ("paused", { await $0.start(); let m = $0.model!; await waitUntil("recording") { m.phase == .recording }; m.pause() }),
+            ("a transcript", { await $0.session() }), ("on Hand off", { _ = await $0.handOff() }),
+            ("setting up", { $0.model.phase = .checks([Check("Microphone", .failed, "Not allowed.")]) }),
+        ]
+        for (state, reach) in states {
+            let desk = Desk()
+            await reach(desk)
+            let m = desk.model!, phase = m.phase, transcript = m.transcript, elapsed = m.elapsed
+            session.load(into: m)
+            try await Task.sleep(nanoseconds: 100_000_000)
+            XCTAssertEqual(m.phase, phase, "\(state): it took the session's place")
+            XCTAssertEqual(m.transcript, transcript, state)
+            XCTAssertEqual(m.elapsed / 60, elapsed / 60, state)
+            m.stop()
         }
     }
 

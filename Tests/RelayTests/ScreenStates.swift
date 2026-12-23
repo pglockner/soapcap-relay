@@ -18,8 +18,8 @@ import XCTest
     case joinedWord = "transcript-joined-word-offered", otherWriting = "transcript-written-another-way", manyOffers = "transcript-more-than-four-offers"
     case removed = "transcript-removed", noNames = "transcript-no-names", notDeidentified = "transcript-not-deidentified"
     case downloading = "transcript-model-downloading", discardAsked = "transcript-discard-question"
-    case handoff, handoffClaude = "handoff-claude", handoffCopyOnly = "handoff-copy-only", handoffDAP = "handoff-dap"
-    case accountAsked = "handoff-account-question", copied = "handoff-copied", silentSide = "handoff-silent-side"
+    case handoff, handoffClaude = "handoff-claude", handoffCopyOnly = "handoff-copy-only", handoffDAP = "handoff-dap", handoffNoPrompt = "handoff-no-prompt"
+    case accountAsked = "handoff-account-question", copied = "handoff-copied", silentSide = "handoff-silent-side", silentNoPrompt = "handoff-silent-side-no-prompt"
     case settings, help, betaNotice = "beta-notice", acknowledgements, reportAProblem = "report-a-problem"
 
     var hasControls: Bool { ![.working, .bar].contains(self) }
@@ -40,7 +40,7 @@ import XCTest
         case .joinedWord: Desk(["Therapist: How is Smith?", "Client: Smith is fine. Pat Smith-Jones wrote from smith@fakemail.example."])
         case .otherWriting: Desk(["Therapist: How is Mc Donald?", "Client: Mc Donald is fine. We met at Mc-Donald's."])
         case .manyOffers: Desk(["Client: Castleford, Castlebridge, Castleton, Newcastle, Castlerock and Castlemaine."])
-        case .silentSide: Desk(["Therapist: Hi Bob, can you hear me?"])
+        case .silentSide, .silentNoPrompt: Desk(["Therapist: Hi Bob, can you hear me?"])
         default: Desk(Self.session)
         }
         let m = desk.model!
@@ -106,11 +106,12 @@ import XCTest
         case .removed: m.removal?.type("Sam"); m.removal?.remove()
         case .downloading: desk.stall(); await screen.press("download")
         case .discardAsked: await screen.press("Discard")
-        case .handoff, .handoffClaude, .handoffCopyOnly, .handoffDAP, .accountAsked, .copied, .silentSide:
+        case .handoff, .handoffClaude, .handoffCopyOnly, .handoffDAP, .handoffNoPrompt, .accountAsked, .copied, .silentSide, .silentNoPrompt:
             await screen.press("Hand off")
             if self == .handoffClaude { m.service = .claude }
             if self == .handoffCopyOnly { m.service = .copyOnly }
             if self == .handoffDAP { m.format = "dap" }
+            if self == .handoffNoPrompt || self == .silentNoPrompt { await screen.choose("No prompt") }
             if self == .accountAsked { await screen.press("Copy and open") }
             if self == .copied { await screen.press("Copy"); await screen.answer(cancel: false) }
         default: break
@@ -148,7 +149,7 @@ import XCTest
 }
 
 /// Writes the hand-off text of the made-up session RELAY_SESSION numbers, in
-/// each format, made as the app makes it and de-identified by the real model,
+/// each note format, made as the app makes it and de-identified by the real model,
 /// to the folder RELAY_NOTES names. check.sh --notes sends them to Claude.
 /// Skipped otherwise.
 final class Notes: XCTestCase {
@@ -160,9 +161,10 @@ final class Notes: XCTestCase {
         for file in try FileManager.default.contentsOfDirectory(at: sessions, includingPropertiesForKeys: nil) where file.lastPathComponent.hasPrefix(session) {
             let transcript = try await Deidentifier(detector: OpenMedDetector()).transcript(try String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .newlines))
             let minutes = try XCTUnwrap(file.deletingPathExtension().lastPathComponent.firstMatch(of: #/(\d+)min$/#).flatMap { Int($0.1) })
-            for format in SessionModel.formats {
-                let text = HandoffText(format: try XCTUnwrap(NoteFormat(rawValue: format)), transcript: transcript, minutes: minutes).text
-                let name = "\(file.lastPathComponent.prefix(2))-\(format).txt"
+            // No prompt asks for no note, so there is none to read.
+            for format in NoteFormat.allCases {
+                let text = HandoffText(format: format, transcript: transcript, minutes: minutes).text
+                let name = "\(file.lastPathComponent.prefix(2))-\(format.rawValue).txt"
                 try Data(text.utf8).write(to: URL(fileURLWithPath: folder).appending(path: name))
             }
         }

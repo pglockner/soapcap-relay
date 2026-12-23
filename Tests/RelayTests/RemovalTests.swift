@@ -304,6 +304,41 @@ final class RemovalTests: XCTestCase {
         }
     }
 
+    /// With no capital anywhere there is nothing to tell a name by, so where
+    /// nothing else is found the phrase's own words are offered.
+    func testC5_aPhraseInSmallLettersOffersItsWordsWhereNothingElseIsFound() async throws {
+        let cases: [(String, [String], String, Set<String>)] = [
+            ("each stands apart", ["pat rang.", "I told smith, and smith knew."], "pat smith", ["pat 1", "smith 2"]),
+            ("only one of them is there", ["I told smith."], "pat smith", ["smith 1"]),
+            ("three words", ["mary met lee, then jo."], "mary jo lee", ["mary 1", "jo 1", "lee 1"]),
+            ("one letter isn't enough", ["j rang, smith didn't."], "j smith", ["smith 1"]),
+            ("inside longer words they aren't there", ["patrick met smithson."], "pat smith", []),
+            // In every other case it is still a capital that makes a name.
+            ("the phrase is there", ["pat smith rang. pat did, smith didn't."], "pat smith", []),
+            ("a capital on one of them", ["Pat rang, smith didn't."], "pat smith", ["pat 1"]),
+            ("the phrase written another way", ["patsmith rang. pat did."], "pat smith", ["patsmith 1"]),
+        ]
+        for (what, turns, typed, expected) in cases {
+            var r = try await removal(turns)
+            r.type(typed)
+            XCTAssertEqual(r.asked?.found, what == "the phrase is there" ? 1 : 0, "\(what): times the phrase is found")
+            XCTAssertEqual(Set(offered(r)), expected, what)
+            XCTAssertEqual(r.asked?.offers.count, expected.count, "\(what): each once")
+            XCTAssertEqual(r.asked?.offers.contains { $0.isTicked }, false, "\(what): none is ticked")
+            XCTAssertEqual(r.asked?.hits.count, r.asked?.found, "\(what): an offer not ticked isn't removed")
+            guard r.asked?.found == 0, !expected.isEmpty else { continue }
+            let before = r.transcript
+            tickAll(&r)
+            r.remove()
+            let left = words(r).joined(separator: " ").split { !$0.isLetter }.map(String.init)
+            for name in expected { XCTAssertFalse(left.contains(String(name.split(separator: " ")[0])), "\(what): \(words(r))") }
+            XCTAssertTrue(words(r).joined().contains("[REMOVED_1]"), what)
+            XCTAssertFalse(words(r).joined().contains("[REMOVED_2]"), "\(what): they were asked for as one")
+            r.undo()
+            XCTAssertEqual(r.transcript, before, what)
+        }
+    }
+
     // MARK: the same letters written another way
 
     /// Each lot is one name in all the ways it may have been written down,
