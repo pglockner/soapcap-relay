@@ -27,7 +27,7 @@ struct SessionClock: View {
                 .font(.system(size: 56, weight: .light))
                 .monospacedDigit()
                 .contentTransition(.numericText())
-                // Secondary, not tertiary: tertiary grey at this size fell
+                // Secondary, not tertiary: tertiary gray at this size fell
                 // below 3:1 against the window in dark mode.
                 .foregroundStyle(isWaiting ? .secondary : .primary)
         }

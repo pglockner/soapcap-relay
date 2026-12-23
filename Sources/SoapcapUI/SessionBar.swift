@@ -26,7 +26,7 @@ struct SessionBar: ToolbarContent {
         }
         ToolbarItemGroup(placement: .primaryAction) {
             // A warning sign in orange when the last check found something
-            // in the way: a different shape, not only a different colour.
+            // in the way: a different shape, not only a different color.
             Button("Check", systemImage: m.needsAttention ? "exclamationmark.triangle.fill" : "checklist") { m.diagnose() }
                 .foregroundStyle(m.needsAttention ? AnyShapeStyle(.orange) : AnyShapeStyle(.primary))
                 .disabled(!m.canCheck)
@@ -52,7 +52,7 @@ struct StageBar: View {
         HStack(spacing: 2) {
             ForEach(SessionModel.Stage.allCases, id: \.self) { step in
                 // Only a step that can be gone to is a button: a disabled
-                // one would grey out the step the session is on.
+                // one would gray out the step the session is on.
                 if canGo(step) {
                     PillButton(showsAtRest: false, action: { go(step) }) { label(step) }
                         .help("Go to the \(Self.title(step).lowercased())")
@@ -67,7 +67,7 @@ struct StageBar: View {
 
     private func label(_ step: SessionModel.Stage) -> some View {
         Text(Self.title(step))
-            // Secondary, not tertiary: tertiary grey on the bar's glass fell
+            // Secondary, not tertiary: tertiary gray on the bar's glass fell
             // to about 2:1 in dark mode.
             .foregroundStyle(step == stage || canGo(step) ? .primary : .secondary)
             .padding(.horizontal, 12).padding(.vertical, 4)

@@ -11,7 +11,7 @@ final class AcknowledgementsTests: XCTestCase {
         let credited = Set(Credit.all.compactMap(\.package))
         XCTAssertEqual(pins.filter { !credited.contains($0) }, [], "packages with no entry in credits.json")
         for credit in Credit.all {
-            XCTAssertFalse((credit.licenseText ?? "").isEmpty, "no licence text for \(credit.name)")
+            XCTAssertFalse((credit.licenseText ?? "").isEmpty, "no license text for \(credit.name)")
         }
     }
 }

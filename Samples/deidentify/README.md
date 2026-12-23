@@ -34,5 +34,5 @@ swift run -c release DeidentifyProbe Samples/deidentify/h2-family-conflict.txt -
 | Detection pass alone | 37 | same two as the app |
 | All three passes | 37 | same two as the app |
 
-Nothing removes the spelled-out name. Which organisation name slips through
+Nothing removes the spelled-out name. Which organization name slips through
 varies from one run to the next, as it did on soapcap's own samples.

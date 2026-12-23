@@ -11,7 +11,7 @@ struct ReadingText: View {
 }
 
 extension View {
-    /// The quiet grey box that text to be read sits in.
+    /// The quiet gray box that text to be read sits in.
     func readingBox() -> some View {
         background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 6))
     }

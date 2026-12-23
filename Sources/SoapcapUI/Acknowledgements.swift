@@ -25,11 +25,11 @@ struct Credit: Decodable, Identifiable, Equatable {
     }
 }
 
-/// Who made what this app is built from, and under which licence.
+/// Who made what this app is built from, and under which license.
 struct AcknowledgementsView: View {
     var body: some View {
         // A plain stack rather than a List: with these rows, whose height
-        // changes when a licence is shown, a List crashed as it was drawn.
+        // changes when a license is shown, a List crashed as it was drawn.
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Credit.all) { credit in
@@ -45,7 +45,7 @@ struct AcknowledgementsView: View {
 
 private struct CreditRow: View {
     let credit: Credit
-    @State private var showsLicence = false
+    @State private var showsLicense = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -57,10 +57,10 @@ private struct CreditRow: View {
                     .background(.quaternary, in: Capsule())
             }
             Text(credit.role).fixedSize(horizontal: false, vertical: true)
-            Button(showsLicence ? "Hide licence" : "Show licence") { showsLicence.toggle() }
+            Button(showsLicense ? "Hide license" : "Show license") { showsLicense.toggle() }
                 .buttonStyle(.link).font(.callout)
-            if showsLicence {
-                Text(credit.licenseText ?? "The licence text is missing from this build; see \(credit.url.absoluteString).")
+            if showsLicense {
+                Text(credit.licenseText ?? "The license text is missing from this build; see \(credit.url.absoluteString).")
                     .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
