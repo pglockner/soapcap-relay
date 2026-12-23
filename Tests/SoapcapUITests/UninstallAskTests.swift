@@ -9,6 +9,7 @@ import XCTest
     private var asked: [String] = []
     private var answer = NSApplication.ModalResponse.alertFirstButtonReturn
     private var putBack: (() -> Void)?
+    private let pasteboard = NSPasteboard.withUniqueName()
 
     override func setUp() async throws {
         asked = []
@@ -26,10 +27,10 @@ import XCTest
     override func tearDown() async throws {
         putBack?()
         AppDelegate.session = nil
+        pasteboard.releaseGlobally()
     }
 
     private func sessionWithATranscript() -> SessionModel {
-        let pasteboard = NSPasteboard.withUniqueName()
         let setup = ModelSetup(download: { _ in }, verify: {}, presence: { .complete }, defaults: MemoryDefaults(), delete: {})
         let m = SessionModel(pasteboard: pasteboard, makeCapture: { FakeCapture() }, settings: SessionSettings(defaults: MemoryDefaults()),
                              deidentifying: FakeDeidentifier(), setup: setup, checks: { [] })
