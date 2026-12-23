@@ -125,6 +125,14 @@ final class RepeatNamesTests: XCTestCase {
         XCTAssertEqual(RepeatNames.spans(in: text, found: [span(text, "noon", "TIME")]), [])
     }
 
+    /// The model's findings don't always begin and end with the name.
+    func testAFindingThatTakesInAHyphenOrAPossessiveIsStillThatName() {
+        let text = "Ana Smith-Jones's dog. Ben's. Ben and Jones."
+        let found = [span(text, "-Jones", "LAST_NAME"), span(text, "Ben's", "FIRST_NAME")]
+        XCTAssertEqual(Redactor.redact(text, RepeatNames.spans(in: text, found: found)).text,
+                       "Ana [LAST_NAME_1]'s dog. [FIRST_NAME_1]'s. [FIRST_NAME_1] and [LAST_NAME_2].")
+    }
+
     func testANameWithPunctuationInItIsMatchedLiterally() {
         let text = "Ms. O'Neil-Reyes (again O'Neil-Reyes)"
         XCTAssertEqual(RepeatNames.spans(in: text, found: [span(text, "O'Neil-Reyes", "LAST_NAME")]).count, 2)

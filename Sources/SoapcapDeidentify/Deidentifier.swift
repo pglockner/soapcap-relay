@@ -36,8 +36,9 @@ public struct Deidentifier: Sendable {
         var spans: [Span] = []
         if !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             spans = SpanFilter.usable(try await detector.spans(in: body), in: body) + Rules.spans(in: body)
-            spans += RepeatNames.spans(in: body, found: spans)
             spans = SpanFilter.splitAtLineBreaks(spans, in: body)
+            // The names found give way to all that is to go for them.
+            spans = spans.filter { !Self.nameLabels.contains($0.label) } + RepeatNames.spans(in: body, found: spans)
         }
         let (redacted, summary) = Redactor.redact(body, spans)
         guard let joined = labeled.rejoined(with: redacted) else { throw DeidentifyError.lineCountChanged }

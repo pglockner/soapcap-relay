@@ -331,9 +331,10 @@ public struct Removal: Equatable, Sendable {
         word.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).replacing("’", with: "'")
     }
 
-    /// Whether two compared words, or their letters, are the same but for a
-    /// plural, so that "Sunday" finds "Sundays" and "Jones" finds "Joneses".
-    private static func same(_ a: String, _ b: String) -> Bool {
+    /// Whether two words, or their letters, are the same but for a plural, so
+    /// that "Sunday" finds "Sundays" and "Jones" finds "Joneses".
+    /// De-identifying asks it too, of words as written, so capitals count.
+    static func same(_ a: String, _ b: String) -> Bool {
         let (one, many) = a.utf8.count < b.utf8.count ? (a, b) : (b, a)
         guard many.hasPrefix(one) else { return false }
         // A short word with an s after it is another word, and an es only

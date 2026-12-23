@@ -6,6 +6,9 @@ public struct Span: Equatable, Sendable {
     public var range: Range<String.Index>
     public var label: String
     public var confidence: Double
+    /// What its token goes by, where that isn't its own text: the singular
+    /// of a plural name.
+    var name: String?
 
     public init(_ range: Range<String.Index>, _ label: String, confidence: Double = 1) {
         self.range = range
