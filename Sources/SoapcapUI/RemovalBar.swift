@@ -80,7 +80,7 @@ struct RemovalBar: View {
 
     private func said(_ asked: Removal.Asked) -> String {
         switch asked.found {
-        case 0: asked.offers.isEmpty ? " isn’t in the transcript." : " is only found inside other words. Tick what to remove:"
+        case 0: asked.offers.isEmpty ? " isn’t in the transcript." : " isn’t there as typed. Tick what to remove:"
         case 1: " is found once."
         case 2: " is found twice."
         default: " is found \(asked.found) times."

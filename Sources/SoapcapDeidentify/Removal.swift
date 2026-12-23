@@ -8,6 +8,19 @@ public struct Removal: Equatable, Sendable {
         public enum Kind: Equatable, Sendable { case word, token, between }
         public let text: String
         public let kind: Kind
+        /// Of a word: it as compared, its letters and figures alone, and
+        /// those of each part where hyphens, dots and the like join it.
+        let key: String
+        let letters: String
+        let parts: [String]
+
+        init(text: String, kind: Kind) {
+            self.text = text
+            self.kind = kind
+            key = kind == .word ? Removal.compared(text) : ""
+            letters = key.filter(Removal.isLetterOrNumber)
+            parts = key.split { $0 != "'" && Removal.joiners.contains($0) }.map { $0.filter(Removal.isLetterOrNumber) }
+        }
     }
 
     /// Where a piece is: its turn, and its place among that turn's pieces.
@@ -27,10 +40,11 @@ public struct Removal: Equatable, Sendable {
         public let pieces: ClosedRange<Int>
     }
 
-    /// Something else that may be worth removing: a name of the phrase
-    /// standing on its own, a word joined to the one asked for by a hyphen,
-    /// slash, dot or @ ("Smith-Jones" for "Smith"), or, when nothing is the
-    /// word typed, a word that has it inside.
+    /// Something else that may be worth removing: the same letters written
+    /// another way ("Mc Donald" for "McDonald"), a name of the phrase standing
+    /// on its own, a word joined to the one asked for by a hyphen, slash, dot
+    /// or @ ("Smith-Jones" for "Smith"), or, when nothing is the word typed, a
+    /// word that has it inside.
     public struct Offer: Equatable, Identifiable, Sendable {
         public let word: String
         public let count: Int
@@ -141,7 +155,7 @@ public struct Removal: Equatable, Sendable {
 
     /// Ticks an offer, or takes the tick away.
     public mutating func tick(_ offer: Offer.ID, _ on: Bool) {
-        if on { ticked.insert(Self.compared(offer)) } else { ticked.remove(Self.compared(offer)) }
+        if on { ticked.insert(offer) } else { ticked.remove(offer) }
         look()
     }
 
@@ -197,56 +211,59 @@ public struct Removal: Equatable, Sendable {
     /// Finds what is picked or typed.
     private mutating func look() {
         let source = picked.map { Array(turns[$0.turn][$0.pieces]) } ?? Self.cut(typed)
-        let own = source.filter { $0.kind == .word }.map(\.text)
+        let own = source.filter { $0.kind == .word }
         guard !own.isEmpty else { asked = nil; return }
-        let words = own.map(Self.compared)
-        let main = turns.indices.flatMap { runs(of: words, inTurn: $0) }
+        let phrase = own.map(\.letters).joined()
+        let main = turns.indices.flatMap { runs(of: own, inTurn: $0) }
 
-        // What else may be worth removing, each word once, however written.
-        var others: [(key: String, word: String, isOnItsOwn: Bool, places: [Run])] = []
-        var index: [String: Int] = [:]
-        // A phrase's names: capitalized, or anything when nothing typed is found.
-        let names = words.count == 1 ? [] : own.filter { $0.count > 2 && ($0.first!.isUppercase || picked == nil && main.isEmpty) }.map(Self.compared)
-        let joined = words.count == 1 ? [Self.parts(own[0])] : names.map { [$0] }
+        // What else may be worth removing, no place counted twice.
+        var taken = Set(main.flatMap(Self.places))
+        var more = writings(of: phrase, besides: &taken).map { (run: $0.run, isOnItsOwn: false) }
+        for name in names(in: own, found: main) { more += writings(of: name, besides: &taken) }
         // Nothing is the word typed, but some words may have it in them.
-        let inside = picked == nil && words.count == 1 && main.isEmpty && own[0].count > 1 ? own[0].lowercased() : nil
-        for (turn, pieces) in turns.enumerated() {
-            for (i, piece) in pieces.enumerated() where piece.kind == .word {
-                guard !main.contains(where: { $0.turn == turn && $0.pieces.contains(i) }) else { continue }
-                let key = Self.compared(piece.text), parts = Self.parts(piece.text)
-                let alone = names.contains(key)
-                let isJoined = parts.count > 1 && joined.contains { Self.holds(parts, $0) }
-                guard alone || isJoined || inside.map({ piece.text.lowercased().contains($0) }) == true else { continue }
-                let place = Run(turn: turn, pieces: i...i)
-                if let at = index[key] {
-                    others[at].places.append(place)
-                } else {
-                    index[key] = others.count
-                    others.append((key, piece.text, alone, [place]))
+        if picked == nil && own.count == 1 && main.isEmpty && phrase.count > 1 {
+            for (turn, pieces) in turns.enumerated() {
+                for (i, piece) in pieces.enumerated() where piece.letters.contains(phrase) && !taken.contains(Place(turn: turn, piece: i)) {
+                    more.append((Run(turn: turn, pieces: i...i), false))
                 }
+            }
+        }
+
+        func ordered(_ runs: [Run]) -> [Run] { runs.sorted { ($0.turn, $0.pieces.lowerBound) < ($1.turn, $1.pieces.lowerBound) } }
+        // Each thing offered once, its singular and plural together.
+        var others: [(word: String, isOnItsOwn: Bool, places: [Run])] = []
+        var index: [String: Int] = [:]
+        for (run, isOnItsOwn) in more.sorted(by: { ($0.run.turn, $0.run.pieces.lowerBound) < ($1.run.turn, $1.run.pieces.lowerBound) }) {
+            let pieces = turns[run.turn][run.pieces]
+            let key = pieces.filter { $0.kind == .word }.map(\.key).joined(separator: " ")
+            let forms = [key, key + "s", key + "es", String(key.dropLast()), String(key.dropLast(2))]
+            if let form = forms.first(where: { index[$0] != nil && Self.same($0, key) }), let at = index[form] {
+                others[at].places.append(run)
+            } else {
+                index[key] = others.count
+                others.append((pieces.map(\.text).joined(), isOnItsOwn, [run]))
             }
         }
         // The commonest first; among equals, the first to appear.
         others = others.enumerated().sorted { ($1.element.places.count, $0.offset) < ($0.element.places.count, $1.offset) }.map(\.element)
 
-        func ordered(_ runs: [Run]) -> [Run] { runs.sorted { ($0.turn, $0.pieces.lowerBound) < ($1.turn, $1.pieces.lowerBound) } }
-        let hits = ordered(main + others.filter { ticked.contains($0.key) }.flatMap(\.places))
+        let hits = ordered(main + others.filter { ticked.contains($0.word) }.flatMap(\.places))
         let places = ordered(main + others.flatMap(\.places))
         current = min(current, max(places.count - 1, 0))
         asked = Asked(phrase: picked == nil ? Self.trimmed(typed) : source.map(\.text).joined(),
                       found: main.count,
-                      offers: others.map { Offer(word: $0.word, count: $0.places.count, isTicked: ticked.contains($0.key), isOnItsOwn: $0.isOnItsOwn) },
+                      offers: others.map { Offer(word: $0.word, count: $0.places.count, isTicked: ticked.contains($0.word), isOnItsOwn: $0.isOnItsOwn) },
                       hits: hits, places: places, current: current)
     }
 
-    /// Where `words` stand in a turn, one after the other. A detail already
-    /// replaced between two of them breaks the run.
-    private func runs(of words: [String], inTurn turn: Int) -> [Run] {
+    /// Where `words` stand in a turn as they are, one after the other. A detail
+    /// already replaced between two of them breaks the run.
+    private func runs(of words: [Piece], inTurn turn: Int) -> [Run] {
         let pieces = turns[turn]
         let at = pieces.indices.filter { pieces[$0].kind != .between }
         var found: [Run] = [], k = 0
         while k + words.count <= at.count {
-            if words.indices.allSatisfy({ pieces[at[k + $0]].kind == .word && Self.compared(pieces[at[k + $0]].text) == words[$0] }) {
+            if words.indices.allSatisfy({ pieces[at[k + $0]].kind == .word && Self.same(pieces[at[k + $0]].key, words[$0].key) }) {
                 found.append(Run(turn: turn, pieces: at[k]...at[k + words.count - 1]))
                 k += words.count
             } else {
@@ -256,24 +273,83 @@ public struct Removal: Equatable, Sendable {
         return found
     }
 
+    /// Where else `letters` can be read, however written: as a word, as several
+    /// words side by side ("Mc Donald"), or as part of a word joined to others
+    /// ("Smith-Jones" for "Smith"), which isn't on its own. What is found is
+    /// added to `taken`, and nothing already there is found again.
+    private func writings(of letters: String, besides taken: inout Set<Place>) -> [(run: Run, isOnItsOwn: Bool)] {
+        var found: [(run: Run, isOnItsOwn: Bool)] = []
+        for (turn, pieces) in turns.enumerated() {
+            for i in pieces.indices where pieces[i].kind == .word && !taken.contains(Place(turn: turn, piece: i)) {
+                var read = "", end: Int?, j = i
+                // No further than the plural of what is looked for would reach.
+                while end == nil && read.count < letters.count + 2 && j < pieces.count {
+                    let piece = pieces[j]
+                    if piece.kind == .word {
+                        if taken.contains(Place(turn: turn, piece: j)) { break }
+                        read += piece.letters
+                        if Self.same(read, letters) { end = j }
+                    } else if piece.kind == .token || !piece.text.allSatisfy(Self.isLeftOut) {
+                        break
+                    }
+                    j += 1
+                }
+                guard end != nil || Self.holds(pieces[i].parts, letters) else { continue }
+                let run = Run(turn: turn, pieces: i...(end ?? i))
+                found.append((run, end != nil))
+                taken.formUnion(Self.places(of: run))
+            }
+        }
+        return found
+    }
+
+    /// The words of a phrase that look to be names: two letters or more, and a
+    /// capital in what was typed, in the phrase as it stands, or somewhere the
+    /// word stands on its own.
+    private func names(in own: [Piece], found main: [Run]) -> [String] {
+        guard own.count > 1 else { return [] }
+        func isCapital(_ piece: Piece) -> Bool { piece.text.first?.isUppercase == true }
+        return own.indices.filter { k in
+            let word = own[k]
+            return word.letters.count > 1 && (isCapital(word)
+                || main.contains { isCapital(turns[$0.turn][$0.pieces].filter { $0.kind == .word }[k]) }
+                || turns.joined().contains { $0.kind == .word && isCapital($0) && Self.same($0.key, word.key) })
+        }.map { own[$0].letters }
+    }
+
+    private static func places(of run: Run) -> [Place] { run.pieces.map { Place(turn: run.turn, piece: $0) } }
+
     // MARK: words
 
-    /// A word as it is compared: without capitals or a plural s, so that
-    /// "Sunday" finds "Sundays" too, and the other way round.
-    private static func compared(_ word: String) -> String {
-        let w = word.lowercased().replacing("’", with: "'")
-        return w.count > 3 && w.hasSuffix("s") && !w.hasSuffix("ss") ? String(w.dropLast()) : w
+    /// A word as it is compared: without capitals or accents.
+    private static func compared(_ word: some StringProtocol) -> String {
+        word.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).replacing("’", with: "'")
     }
 
-    /// What a word joined by hyphens, slashes, dots or @ is made of.
-    private static func parts(_ word: String) -> [String] {
-        word.split { joiners.contains($0) && $0 != "'" && $0 != "’" }.map { compared(String($0)) }
+    /// Whether two compared words, or their letters, are the same but for a
+    /// plural, so that "Sunday" finds "Sundays" and "Jones" finds "Joneses".
+    private static func same(_ a: String, _ b: String) -> Bool {
+        let (one, many) = a.utf8.count < b.utf8.count ? (a, b) : (b, a)
+        guard many.hasPrefix(one) else { return false }
+        // A short word with an s after it is another word, and an es only
+        // follows a sound like s.
+        switch many.dropFirst(one.count) {
+        case "": return true
+        case "s": return one.count > 2 && !one.hasSuffix("s")
+        case "es": return ["s", "x", "z", "ch", "sh"].contains { one.hasSuffix($0) }
+        default: return false
+        }
     }
 
-    /// Whether `wanted` stands somewhere in `parts`, in order and together.
-    private static func holds(_ parts: [String], _ wanted: [String]) -> Bool {
-        parts.count >= wanted.count && (0...parts.count - wanted.count).contains { parts[$0..<$0 + wanted.count].elementsEqual(wanted) }
+    /// Whether some of a joined word's parts, side by side, read as `letters`.
+    private static func holds(_ parts: [String], _ letters: String) -> Bool {
+        parts.count > 1 && parts.indices.contains { first in
+            (first..<parts.count).contains { same(parts[first...$0].joined(), letters) }
+        }
     }
+
+    /// What two writings of a name may differ in, besides what joins a word.
+    private static func isLeftOut(_ c: Character) -> Bool { c.isWhitespace || "-‐‑'’.".contains(c) }
 
     private static func trimmed(_ text: String) -> String {
         String(text.drop(while: \.isWhitespace).reversed().drop(while: \.isWhitespace).reversed())
