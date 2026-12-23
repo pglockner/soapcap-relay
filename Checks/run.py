@@ -16,7 +16,7 @@ import source
 import surface
 from swift_text import ROOT
 
-TAG = "checks-v4"
+TAG = "checks-v5"
 GUARDED = ("check.sh", "Checks", "Tests/RelayTests")
 REQUIREMENTS = {
     "A1": "its own name, ID, settings and folder", "A2": "Soapcap's own things are left alone", "A3": "never called plain Soapcap",
@@ -24,6 +24,7 @@ REQUIREMENTS = {
     "C1": "only de-identified text can be handed off", "C2": "de-identifying always runs", "C3": "a model that fails loses nothing",
     "C4": "the model is part of setup", "C5": "removing what the model missed", "C6": "speaker labels from a list",
     "C7": "role words stay", "C8": "no names found is said", "C9": "whole names and their plurals go",
+    "C10": "a sign the model doesn't know hides no names",
     "D1": "shown, copied and saved are one text", "D2": "instructions, session line, transcript", "D3": "a silent side is said",
     "D4": "the copy is private", "D5": "the clipboard is cleared", "D6": "the service is opened", "D7": "the BAA question",
     "D8": "save as text", "D9": "leaving asks first",
@@ -49,10 +50,10 @@ def relay_tests():
     found = []
     for path in sorted((ROOT / "Tests/RelayTests").glob("*.swift")):
         owner = None
-        for name, test in re.findall(r"class (\w+): XCTestCase|func (test[A-H]\d_\w+)\(", path.read_text()):
+        for name, test in re.findall(r"class (\w+): XCTestCase|func (test[A-H]\d+_\w+)\(", path.read_text()):
             owner = name or owner
             if test:
-                found.append((test[4:6], f"{owner}/{test}"))
+                found.append((test[4:].split("_")[0], f"{owner}/{test}"))
     return found
 
 

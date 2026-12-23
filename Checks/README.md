@@ -19,7 +19,7 @@ the one `SOAPCAP_DEIDENTIFY_MODEL` names, and say SKIP when there is none.
 `--notes` stops unless `RELAY_NOTES_MODEL` names the model to write with.
 
 **The checks are fixed.** `check.sh`, `Checks/` and `Tests/RelayTests/` are as
-they are at the tag `checks-v4`, and a run says so, and fails, when they
+they are at the tag `checks-v5`, and a run says so, and fails, when they
 aren't. When one looks wrong, write down why and leave it. The tests call the
 app by the names they were given (`Removal`, `DeidentifiedTranscript`,
 `HandoffText`, `SessionModel.handoffText`, `Launcher`, `AppDelegate.session`,
@@ -53,7 +53,8 @@ window is counted instead, and the clipboard and settings are stand-ins.
 | C6 | Labels are roles from a list, whatever is stored; nowhere to type one |
 | C7 | Role words stay, other occupations go, also with the real model |
 | C8 | A long transcript without names found says so |
-| C9 | From a table of cases: the rest of a joined name goes with the part that was found, each part and the plural go wherever they stand, and small letters, dashes, longer words and places stay. On “Names to catch” with the real model, no Smith, Jones or Brien is left |
+| C9 | From a table of cases: the rest of a joined name goes with the part that was found, each part and the plural go wherever they stand, and small letters, dashes, longer words and places stay. A name joined to another detail goes with all of it. Findings thrown at random over made-up text, apart and overlapping: nothing that was found is left in. On “Names to catch” with the real model, no Smith, Jones or Brien is left |
+| C10 | With the real model: twelve signs it doesn't know, one at a time in a short text and six of them all through a session, change nothing else in what comes out and are still there; names with accents are still found |
 | D1 | The text shown, copied and saved is the same for each of the four choices; it can't be selected on the screen |
 | D2 | The text equals the saved examples; the length is the session's; No prompt is the transcript and nothing else, and is remembered |
 | D3 | A silent side, either one, is warned of and told to the AI; with No prompt it is only warned of |
@@ -85,6 +86,8 @@ window is counted instead, and the clipboard and settings are stand-ins.
 - **The window for real** (H1): the red button itself, the clock in the menu
   bar, and Command-0 before the Window menu was ever opened.
 - **C9** beyond its table: which names the model finds is the model's.
+- **C10**, a finding that can't be placed counting as a failure: the tests have
+  no way to give the detector a finding of their own.
 - **Quitting for real.** The tests are the ones asking the app's delegate, and
   answering its alert. How the alert looks, and which button Return presses,
   they don't see.

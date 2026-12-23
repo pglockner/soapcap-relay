@@ -75,7 +75,7 @@ final class DeidentifyTests: XCTestCase {
     /// ‹ and › and nothing else: ‹Smith› is a last name, ‹f:Pat› a first
     /// name, ‹u:mary› a user name and ‹c:Paris› a place.
     private func found(_ lines: [String]) async throws -> DeidentifiedTranscript {
-        let labels = ["f": "FIRST_NAME", "u": "USERNAME", "c": "CITY"]
+        let labels = ["f": "FIRST_NAME", "u": "USERNAME", "c": "CITY", "l": "LOCATION", "a": "STREET_ADDRESS", "o": "OTHER"]
         var plain: [String] = [], marks: [MarkDetector.Mark] = []
         for line in lines {
             var out = ""
@@ -165,6 +165,122 @@ final class DeidentifyTests: XCTestCase {
         XCTAssertEqual(made.lines.map(\.words), ["I left [CITY_1]-Upon-Avon for [CITY_2], one of two Parises.", "Upon my word, Avon is nice."])
     }
 
+    /// Taking in the rest of a word may run into something else that goes.
+    /// All of both goes then, in one token or two: [X] here either way.
+    func testC9_aNameJoinedToAnotherDetailGoesWithIt() async throws {
+        for (line, expected) in [
+            ("The address is ‹a:12 Oak Street›-‹Harris›, and ‹Harris› lives there.", "The address is [X], and [X] lives there."),
+            ("The address is ‹a:12 Oak Street›-Harris, and ‹Harris› lives there.", "The address is [X], and [X] lives there."),
+            ("Meet me at the ‹l:San Juan›-‹Hernandez› clinic.", "Meet me at the [X] clinic."),
+            ("My cousin ‹f:Maria›-‹l:Los Angeles› rang.", "My cousin [X] rang."),
+            ("The ‹Hernandez›-‹l:San Juan› clinic, not ‹Hernandez›'s.", "The [X] clinic, not [X]'s."),
+            ("She goes by ‹l:New York›-‹Smith›-Jones, or Jones.", "She goes by [X], or [X]."),
+            ("At Pro‹o:cter & Gamble›-‹Wilson› today.", "At Pro[X] today."),
+            ("From ‹l:Saint John›’‹Smith›, ‹l:San Juan›-‹Reyes›-‹l:Los Angeles› and back.", "From [X], [X] and back."),
+            ("‹f:Pat› ‹Smith›-‹l:New York› rang.", "[X] [X] rang."),
+        ] {
+            let words = try await found([line]).lines[0].words
+            XCTAssertEqual(words.replacing(#/\[[A-Z_]+_\d+\](?:[-'’]?\[[A-Z_]+_\d+\])*/#, with: "[X]"), expected, "\(line) came out as “\(words)”")
+        }
+    }
+
+    /// Whatever the rules for names do, what the model found is gone.
+    func testC9_nothingThatWasFoundIsLeftIn() async throws {
+        try await throwFindings(overlapping: false)
+    }
+
+    /// The model reads the text twice, cut differently, so one finding can
+    /// begin in the middle of another.
+    func testC9_nothingIsLeftInWhereFindingsOverlap() async throws {
+        try await throwFindings(overlapping: true)
+    }
+
+    /// Throws findings over made-up text at random, across words and turns,
+    /// the same ones every time, and looks for what is left of them.
+    private func throwFindings(overlapping: Bool) async throws {
+        var seed: UInt64 = 11
+        func random(_ below: Int) -> Int {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Int((seed >> 33) % UInt64(below))
+        }
+        let words = ["Smith", "Jones", "Maria", "Los", "Angeles", "San", "Juan", "Oak", "Street", "O'Brien", "Harris", "McDonald", "García", "Will", "Smiths",
+                     "will", "de", "the", "12", "clinic", "therapist"]
+        let between = [" ", " ", " ", "-", "-", "-", "'", "’", ", ", ". ", "\n", "/", " - "]
+        let labels = ["FIRST_NAME", "LAST_NAME", "LAST_NAME", "USERNAME", "STREET_ADDRESS", "LOCATION", "OTHER", "OCCUPATION", "DATE", "TIME"]
+        var left: [(size: Int, said: String)] = [], replaced = 0
+        for _ in 0..<6000 {
+            var text = "", starts: [Int] = [], ends: [Int] = []
+            for i in 0..<(3 + random(7)) {
+                if i > 0 { text += between[random(between.count)] }
+                starts.append(text.count)
+                text += words[random(words.count)] + (random(9) == 0 ? "'s" : "")
+                ends.append(text.count)
+            }
+            let letters = Array(text)
+            var findings: [Finding] = []
+            for _ in 0..<(1 + random(4)) {
+                let word = random(starts.count), last = min(word + random(3), starts.count - 1)
+                // Now and then it begins or ends within a word, but never beside one.
+                var from = starts[word] + (random(5) == 0 ? random(3) : 0), to = ends[last] - (random(5) == 0 ? random(3) : 0)
+                while from < to, !isWord(letters[from]) { from += 1 }
+                while from < to, !isWord(letters[to - 1]) { to -= 1 }
+                guard to - from > 1, overlapping || findings.allSatisfy({ to <= $0.from || $0.to <= from }) else { continue }
+                findings.append(Finding(from: from, to: to, label: labels[random(labels.count)]))
+            }
+            guard !findings.isEmpty else { continue }
+            let made = try await Deidentifier(detector: FindingsDetector(text: text, findings: findings)).transcript(text)
+            if made.text != text { replaced += 1 }
+            if !isGone(findings, from: letters, in: made.text) {
+                left.append((text.count, "“\(text)” with \(findings.map(\.description).joined(separator: ", ")) came out as “\(made.text)”".replacing("\n", with: " / ")))
+            }
+        }
+        XCTAssertGreaterThan(replaced, 3000, "next to nothing was replaced, so this shows nothing")
+        // The shortest say most plainly what is wrong.
+        for one in left.sorted(by: { $0.size < $1.size }).prefix(3) { XCTFail("left in, in \(left.count) of 6000 texts: \(one.said)") }
+    }
+
+    private func isWord(_ c: Character) -> Bool { c.isLetter || c.isNumber }
+
+    /// Whether `made` can be read as `text` with every letter and digit that
+    /// was found inside a token, and with it every place where a name that
+    /// was found stands again as a word.
+    private func isGone(_ findings: [Finding], from text: [Character], in made: String) -> Bool {
+        var goes = [Bool](repeating: false, count: text.count)
+        for finding in findings where finding.label != "TIME" {
+            let isName = ["FIRST_NAME", "LAST_NAME", "USERNAME"].contains(finding.label)
+            for piece in text[finding.from..<finding.to].indices.split(whereSeparator: { text[$0] == "\n" }) {
+                var (a, b) = (piece.lowerBound, piece.upperBound)
+                while a < b, !isWord(text[a]) { a += 1 }
+                while a < b, !isWord(text[b - 1]) { b -= 1 }
+                // Kept on purpose: a role word, and the possessive 's of a name.
+                if finding.label == "OCCUPATION", ["therapist", "therapist's"].contains(String(text[a..<b])) { continue }
+                if isName, b - a > 1, text[b - 1] == "s", "'’".contains(text[b - 2]) { b -= 2 }
+                guard a < b else { continue }
+                for i in a..<b where isWord(text[i]) { goes[i] = true }
+                guard isName, b - a > 1, text[a].isUppercase else { continue }
+                for i in 0...(text.count - (b - a)) where text[i..<(i + b - a)] == text[a..<b] {
+                    let end = i + b - a
+                    if (i == 0 || !isWord(text[i - 1])) && (end == text.count || !isWord(text[end])) {
+                        for j in i..<end where isWord(text[j]) { goes[j] = true }
+                    }
+                }
+            }
+        }
+        // Every place in `text` that what was read so far can have come to.
+        var places: Set<Int> = [0], rest = Substring(made)
+        while let next = rest.first {
+            if let token = rest.prefixMatch(of: #/\[[A-Z_]+_\d+\]/#) {
+                places = places.min().map { Set(($0 + 1)..<(text.count + 1)) } ?? []
+                rest = rest[token.range.upperBound...]
+            } else {
+                places = Set(places.compactMap { $0 < text.count && text[$0] == next && !goes[$0] ? $0 + 1 : nil })
+                rest = rest.dropFirst()
+            }
+            if places.isEmpty { return false }
+        }
+        return places.contains(text.count)
+    }
+
     func testC9_namesToCatchWithTheRealModel() async throws {
         try XCTSkipUnless(ModelFiles.isReady(), "the de-identification model isn't on this Mac")
         let session = try fixture("names-to-catch.txt").trimmingCharacters(in: .newlines)
@@ -178,6 +294,89 @@ final class DeidentifyTests: XCTestCase {
         }
         XCTAssertEqual(made.lines.count, session.split(separator: "\n").count)
         XCTAssertTrue(made.text.contains("I sat in my car in") && made.text.contains("wants a copy too"), "more than the names is gone")
+    }
+
+    // MARK: C10: characters the model doesn't know
+
+    /// What the real model leaves of `text`, in which each ~ is `sign`, with
+    /// the signs taken out again and the spaces around them made one.
+    private func left(of text: String, sign: String, by detector: OpenMedDetector) async throws -> String {
+        let made = try await Deidentifier(detector: detector).transcript(text.replacing("~", with: sign)).text
+        if sign != " " {
+            XCTAssertEqual(made.unicodeScalars.count { $0 == sign.unicodeScalars.first! }, text.count { $0 == "~" }, "“\(sign)” isn't still in the transcript: \(made)")
+        }
+        return made.replacing(sign, with: " ").replacing("\n", with: " / ").replacing(#/\ +/#, with: " ")
+    }
+
+    func testC10_aSignTheModelDoesNotKnowChangesNothingElse() async throws {
+        try XCTSkipUnless(ModelFiles.isReady(), "the de-identification model isn't on this Mac")
+        let detector = OpenMedDetector()
+        let text = "Client: Sarah Miller called ~. Then Kevin Becker met Dana Whitfield, and~ Sarah agreed.\nTherapist: ~ Did Kevin tell Laura Bennett?"
+        let without = try await left(of: text, sign: " ", by: detector)
+        for name in ["Sarah", "Miller", "Kevin", "Becker", "Dana", "Whitfield", "Laura", "Bennett"] {
+            XCTAssertFalse(without.contains(name), "“\(name)” is left in without any sign, so this shows nothing: \(without)")
+        }
+        var changed: [String] = []
+        for (what, sign) in [
+            ("an emoji", "👍"), ("an emoji of two", "👍🏽"), ("an emoji of five", "👨‍👩‍👧"), ("a flag", "🇨🇦"), ("a heart", "❤️"),
+            ("a music note", "♪"), ("a check mark", "✓"), ("a unit", "℃"), ("a soft hyphen", "\u{AD}"),
+            ("a Korean letter", "한"), ("an Ethiopic letter", "አ"), ("a character that was lost", "\u{FFFD}"),
+        ] {
+            let with = try await left(of: text, sign: sign, by: detector)
+            if with != without { changed.append("with \(what): \(with)") }
+        }
+        // One failure for all: XCTest loses some of many in a row.
+        if let first = changed.first { XCTFail("\(changed.count) of 12 signs change what is found; \(first) | without a sign: \(without)") }
+    }
+
+    /// Through every chunk of a longer session, with signs of one to five
+    /// scalars, where a place that is off by a little adds up.
+    func testC10_signsAllThroughASessionChangeNothingElse() async throws {
+        try XCTSkipUnless(ModelFiles.isReady(), "the de-identification model isn't on this Mac")
+        let detector = OpenMedDetector(), signs = ["👨‍👩‍👧", "♪", "한", "👍🏽", "\u{AD}", "✓"]
+        let turns = try fixture("names-to-catch.txt").trimmingCharacters(in: .newlines).components(separatedBy: "\n")
+        func session(_ sign: (Int) -> String) -> String {
+            turns.enumerated().map { $1.replacing(": ", with: ": \(sign($0)) ", maxReplacements: 1) }.joined(separator: "\n")
+        }
+        let plain = try await Deidentifier(detector: detector).transcript(session { _ in " " })
+        let signed = try await Deidentifier(detector: detector).transcript(session { signs[$0 % signs.count] })
+        XCTAssertTrue(plain.namesFound)
+        XCTAssertEqual(signed.lines.count, turns.count)
+        let changed = zip(signed.lines, plain.lines).enumerated().filter { i, turn in
+            turn.0.words != signs[i % signs.count] + turn.1.words.dropFirst()
+        }
+        if let first = changed.first { XCTFail("\(changed.count) of \(turns.count) turns differ; with a sign: \(first.element.0.words) | without: \(first.element.1.words)") }
+    }
+
+    /// The model reads neither capitals nor accents as such, but it knows
+    /// them: they aren't to be blanked out with the signs.
+    func testC10_namesWithAccentsAreStillFound() async throws {
+        try XCTSkipUnless(ModelFiles.isReady(), "the de-identification model isn't on this Mac")
+        let detector = OpenMedDetector(), text = "Client: My brother José Muñoz called ~. Then Zoë Lefèvre met André Gonçalves in Québec."
+        for (how, text) in [("as one character", text), ("as two", text.decomposedStringWithCanonicalMapping)] {
+            for sign in [" ", "♪"] {
+                let made = try await left(of: text, sign: sign, by: detector)
+                let left = ["Jos", "Mu", "oz", "Zo", "Lef", "vre", "Andr", "Gon", "alves", "Qu", "bec"].filter(made.contains)
+                XCTAssertEqual(left, [], "left in, with accents written \(how) and “\(sign)” before them: \(made)")
+            }
+        }
+    }
+}
+
+/// Something found, by the places of its first character and the one after its last.
+private struct Finding: CustomStringConvertible {
+    let from: Int, to: Int, label: String
+    var description: String { "\(label) \(from)..<\(to)" }
+}
+
+/// Finds `findings` in `text`, and nothing in any other.
+private struct FindingsDetector: PIIDetector {
+    let text: String
+    let findings: [Finding]
+
+    func spans(in given: String) async throws -> [Span] {
+        guard given == text else { return [] }
+        return findings.map { Span(given.index(given.startIndex, offsetBy: $0.from)..<given.index(given.startIndex, offsetBy: $0.to), $0.label, confidence: 0.9) }
     }
 }
 
