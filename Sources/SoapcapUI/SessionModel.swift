@@ -38,7 +38,13 @@ final class SessionModel: ObservableObject {
     @Published var heard = ""
     /// The transcript once de-identified, and what has been taken out of it
     /// by hand since. Nil until then: there is nothing to hand off.
-    @Published var removal: Removal?
+    @Published var removal: Removal? {
+        // A copy of the text as it was, before something was taken out or put
+        // back, mustn't be left to paste.
+        didSet {
+            if let copied, copied.transcript != removal?.transcript.text { clearClipboard() }
+        }
+    }
     /// The transcript as it stands: de-identified once it has been, and
     /// until then as it was heard.
     var transcript: String { removal?.transcript.text ?? heard }
@@ -58,7 +64,7 @@ final class SessionModel: ObservableObject {
     @Published var service: AIService { didSet { settings.service = service } }
     /// What Relay last put on the clipboard, while it may still be there.
     @Published private(set) var copied: Copied?
-    /// Says that Relay's text has been taken off the clipboard on request.
+    /// Says that Relay's text has been taken off the clipboard.
     @Published private(set) var cleared = false
     /// The hand-off texts that have been copied or saved.
     @Published private(set) var handedOff: Set<String> = []
@@ -94,7 +100,7 @@ final class SessionModel: ObservableObject {
     var notice: String {
         [oneSidedNotice,
          noNamesFound ? "No names were found. If anyone was named in this session, the name is still in the transcript: read it through." : "",
-         holdsOlderCopy ? Self.olderCopy : ""]
+         cleared ? Self.clearedNotice : ""]
             .filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
@@ -108,18 +114,16 @@ final class SessionModel: ObservableObject {
         let change: Int
     }
 
-    static let olderCopy = "The clipboard still holds the copy from before your last change."
+    static let clearedNotice = "Clipboard cleared."
 
     /// Whether what Relay copied is still on the clipboard. Told by the count
     /// of changes, not by reading it: macOS asks the person before an app
     /// reads what another app put there.
     private var copyIsThere: Bool { copied?.change == pasteboard.changeCount }
 
-    /// Whether the clipboard holds a transcript that has been changed since,
-    /// so that pasting it would hand over what has been removed.
-    var holdsOlderCopy: Bool {
-        guard let copied, let removal else { return false }
-        return copied.transcript != removal.transcript.text && copyIsThere
+    /// Forgets the copy once something else has been copied over it.
+    func lookAtClipboard() {
+        if copied != nil, !copyIsThere { copied = nil }
     }
 
     /// The words said, speaker labels aside. Times are kept apart from the

@@ -174,19 +174,18 @@ final class SessionModelTests: XCTestCase {
     }
 
     /// A word removed after copying is still in the copy on the clipboard.
-    func testACopyMadeBeforeARemovalIsSaidToBeStillThere() async {
+    func testTheCopyIsForgottenOnceSomethingElseHasBeenCopied() async {
         let m = await recording(FakeCapture(hello))
         m.stop()
         await deidentifying(m)
         m.service = .copyOnly
         m.handOff()
-        XCTAssertFalse(m.holdsOlderCopy)
-        m.removal?.type("hello")
-        m.removal?.remove()
-        XCTAssertTrue(m.holdsOlderCopy)
-        XCTAssertTrue(m.notice.contains(SessionModel.olderCopy))
-        m.handOff()
-        XCTAssertFalse(m.holdsOlderCopy)
+        m.lookAtClipboard()
+        XCTAssertNotNil(m.copied, "it is still there")
+        scratch.clearContents()
+        scratch.setString("a shopping list", forType: .string)
+        m.lookAtClipboard()
+        XCTAssertNil(m.copied)
     }
 
     func testDeidentifyRunsOnTheTranscriptAndThenTheNote() async {

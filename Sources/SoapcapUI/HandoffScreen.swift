@@ -28,6 +28,11 @@ struct HandoffScreen: View {
                 if let message = clipboardMessage(for: text) { strip(message) }
                 buttons
             }
+            // Something else may have been copied meanwhile.
+            .onAppear { m.lookAtClipboard() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                m.lookAtClipboard()
+            }
             .alert("Is your \(m.service.name) account covered by a BAA?", isPresented: $asksAboutAccount) {
                 Button("Cancel", role: .cancel) {}
                 Button("Yes, it’s covered") {
@@ -71,12 +76,13 @@ struct HandoffScreen: View {
         }
     }
 
-    /// What the strip says while the clipboard holds this text or an older
-    /// one, or once it has been cleared.
+    /// What the strip says while the clipboard holds what Relay copied, or
+    /// once it has been cleared.
     private func clipboardMessage(for text: String) -> String? {
-        if m.cleared { return "Clipboard cleared." }
-        if m.holdsOlderCopy { return SessionModel.olderCopy }
-        guard let copied = m.copied, copied.text == text else { return nil }
+        if m.cleared { return SessionModel.clearedNotice }
+        guard let copied = m.copied else { return nil }
+        // Another format has been chosen since.
+        if copied.text != text { return "The clipboard holds what you copied before." }
         return copied.to == .copyOnly ? "Copied." : "Copied. In \(copied.to.name), start a new chat and paste with ⌘V."
     }
 
