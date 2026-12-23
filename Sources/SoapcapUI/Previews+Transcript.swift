@@ -1,3 +1,5 @@
+// Debug builds only: the app as shipped has no detector that finds nothing.
+#if DEBUG
 import SoapcapDeidentify
 import SoapcapPII
 import SwiftUI
@@ -101,3 +103,4 @@ private let spoken = previewLines.map { "\($0.speaker): \($0.text)" }.joined(sep
         showDeidentified($0, spoken)
     }
 }
+#endif
