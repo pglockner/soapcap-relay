@@ -31,7 +31,7 @@ It needs full Xcode and its Metal Toolchain
 unless `RELAY_SIGN_IDENTITY` names a code-signing identity. With an ad hoc
 signature, macOS forgets the app's permissions on each rebuild.
 `RELAY_TEST_SESSIONS=1 ./build.sh` makes a trial build with a **Test** menu of
-made-up sessions.
+made-up sessions. `notarize.sh` refuses such a build.
 
 ## Using it
 

@@ -9,6 +9,7 @@
 # build.sh). Credentials come from a keychain profile made once with
 #   xcrun notarytool store-credentials soapcap-notary --apple-id … --team-id …
 # RELAY_NOTARY_PROFILE names a different profile.
+# A trial build, with made-up sessions in it, is not for shipping and is refused.
 set -eu
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 app="${1:-$here/build/Soapcap Relay.app}"
@@ -16,6 +17,7 @@ profile="${RELAY_NOTARY_PROFILE:-soapcap-notary}"
 
 die() { echo "notarize.sh: $*" >&2; exit 1; }
 [ -d "$app" ] || die "no app at $app"
+[ ! -e "$app/Contents/Resources/test-sessions" ] || die "$app is a trial build, with made-up sessions in it"
 codesign -dvv "$app" 2>&1 | grep -q "^Authority=Developer ID Application" \
   || die "$app is not signed with a Developer ID Application identity"
 codesign --verify --deep --strict "$app" || die "the app's signature doesn't verify"
