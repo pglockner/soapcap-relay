@@ -9,6 +9,11 @@ struct SessionSettings {
         static let systemLabel = "systemLabel"
         static let language = "language"
         static let format = "format"
+        /// Where the hand-off text was last taken to.
+        static let service = "service"
+        /// Followed by a service's name: set once the clinician has said that
+        /// their account with it is covered by a BAA.
+        static let accountCovered = "baaConfirmed-"
         /// Set once the de-identification model was installed and found working.
         static let deidentifyModelInstalled = "deidentifyModelInstalled"
         static let echoCancellation = "echoCancellation"
@@ -47,6 +52,14 @@ struct SessionSettings {
         nonmutating set { defaults.set(newValue, forKey: Key.format) }
     }
 
+    var service: AIService {
+        get { defaults.string(forKey: Key.service).flatMap(AIService.init) ?? .chatGPT }
+        nonmutating set { defaults.set(newValue.rawValue, forKey: Key.service) }
+    }
+
+    func isAccountCovered(_ service: AIService) -> Bool { defaults.bool(forKey: Key.accountCovered + service.rawValue) }
+    func accountCovered(_ service: AIService) { defaults.set(true, forKey: Key.accountCovered + service.rawValue) }
+
     /// Whether the microphone is heard through echo cancellation, which keeps
     /// what the speakers play out of your side. Read as a session starts.
     var echoCancellation: Bool { defaults.object(forKey: Key.echoCancellation) as? Bool ?? true }
@@ -63,6 +76,8 @@ struct SettingsView: View {
     /// recorded keeps Remove from it as well.
     @ObservedObject var deidentifyTest: DeidentifyTest
     @ObservedObject var setup: ModelSetup
+    /// The session on screen, which uninstalling would end.
+    let session: SessionModel
 
     var body: some View {
         Form {
@@ -130,7 +145,7 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
             Section {
-                UninstallButton()
+                UninstallButton(session: session)
             } footer: {
                 Text("Removes the model Soapcap Relay downloaded, its settings and its permissions, then moves Soapcap Relay to the Trash. It asks first.")
                     .foregroundStyle(.secondary)
@@ -162,7 +177,7 @@ struct SettingsView: View {
 
 extension SettingsView {
     /// The window as the app opens it, for this session's models.
-    init(session m: SessionModel) { self.init(deidentifyTest: m.deidentifyTest, setup: m.setup) }
+    init(session m: SessionModel) { self.init(deidentifyTest: m.deidentifyTest, setup: m.setup, session: m) }
 }
 
 #Preview("Settings") { SettingsView(session: SessionModel()) }

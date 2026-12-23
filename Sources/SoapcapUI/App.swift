@@ -16,11 +16,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         uninstaller.removeCache()
     }
 
-    func applicationWillTerminate(_ notification: Notification) {}
+    func applicationWillTerminate(_ notification: Notification) {
+        Self.session?.clearClipboard()
+    }
 
     /// A question here is an `NSAlert` run with `runModal()`: the window may
     /// be closed, and the checks answer it without showing it.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if Self.session?.wouldLoseSession == true {
+            let question = NSAlert()
+            question.alertStyle = .warning
+            question.messageText = "Quit and lose this session?"
+            question.informativeText = "It hasn’t been handed off or saved, and it can’t be got back."
+            // Beside a destructive button macOS gives Return to neither; Escape is Cancel's.
+            question.addButton(withTitle: "Cancel")
+            question.addButton(withTitle: "Quit").hasDestructiveAction = true
+            guard question.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
+        }
         guard let beforeQuit = Self.beforeQuit else { return .terminateNow }
         Task { @MainActor in
             await beforeQuit()
@@ -40,7 +52,10 @@ public struct SoapcapApp: App {
         WindowGroup("Soapcap Relay", id: SessionMenu.window) {
             ContentView().environmentObject(model)
                 .frame(minWidth: 560, minHeight: 420)
-                .task { model.setUpIfNeeded() }
+                .task {
+                    AppDelegate.session = model
+                    model.setUpIfNeeded()
+                }
         }
         // Tall enough the first time for the setup screen to show every row.
         .defaultSize(width: 640, height: 600)

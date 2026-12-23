@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Text to read and to copy from: a note, or a transcript whose lines have
-/// no times.
+/// Text to read and to select from: what is to be handed over.
 struct ReadingText: View {
     let text: String
 

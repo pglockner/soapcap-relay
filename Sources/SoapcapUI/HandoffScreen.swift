@@ -1,8 +1,115 @@
+import AppKit
+import SoapcapDeidentify
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// The last step: the exact text that will go, and Copy and open.
+/// The last step: the exact text that will go, and the ways it can.
 struct HandoffScreen: View {
     @EnvironmentObject var m: SessionModel
+    /// Whether the question about the account is being asked.
+    @State private var asksAboutAccount = false
+    /// Why the file couldn't be saved, while that is being said.
+    @State private var saveError: String?
 
-    var body: some View { Text("Hand off") }
+    var body: some View {
+        if let text = m.handoffText?.text {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Picker("Note format", selection: $m.format) {
+                        ForEach(SessionModel.formats, id: \.self) { Text($0.uppercased()).tag($0) }
+                    }
+                    .pickerStyle(.segmented).labelsHidden().fixedSize()
+                    Spacer()
+                    Text("\(text.split(whereSeparator: \.isWhitespace).count.formatted()) words, exactly what will be copied")
+                        .foregroundStyle(.secondary)
+                }
+                ReadingText(text: text)
+                notes
+                if let message = clipboardMessage(for: text) { strip(message) }
+                buttons
+            }
+            .alert("Is your \(m.service.name) account covered by a BAA?", isPresented: $asksAboutAccount) {
+                Button("Cancel", role: .cancel) {}
+                Button("Yes, it’s covered") {
+                    m.accountIsCovered()
+                    m.handOff()
+                }
+            } message: {
+                Text("""
+                    De-identifying can miss things, so this is still patient information. It should only go to an account \
+                    whose provider has signed a business associate agreement with you.
+
+                    \(m.service.uncoveredAccounts) Relay can’t tell which account you’re signed in to.
+
+                    You’ll be asked once for \(m.service.name).
+                    """)
+            }
+            .alert("The file couldn't be saved", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(saveError ?? "")
+            }
+        }
+    }
+
+    /// What to take care over before the text goes.
+    private var notes: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let silent = m.silentSide {
+                Text("Nothing was heard from the \(silent.rawValue.lowercased()). The text asks for that side’s sections to be left for you to complete.")
+            }
+            Text("Treat this as patient information. Paste it only into \(account) covered by a BAA.")
+        }
+        .font(.caption).foregroundStyle(.caution)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var account: String {
+        switch m.service {
+        case .chatGPT, .claude: "a \(m.service.name) account"
+        case .copyOnly: "an account"
+        }
+    }
+
+    /// What the strip says while the clipboard holds this text, or once it
+    /// has been cleared.
+    private func clipboardMessage(for text: String) -> String? {
+        if m.cleared { return "Clipboard cleared." }
+        guard let copied = m.copied, copied.text == text else { return nil }
+        return copied.to == .copyOnly ? "Copied." : "Copied. In \(copied.to.name), start a new chat and paste with ⌘V."
+    }
+
+    private func strip(_ message: String) -> some View {
+        HStack {
+            Text(message).frame(maxWidth: .infinity, alignment: .leading)
+            if m.copied != nil { Button("Clear clipboard") { m.clearClipboard() } }
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .readingBox()
+    }
+
+    private var buttons: some View {
+        HStack {
+            Button(m.service == .copyOnly ? "Copy" : "Copy and open \(m.service.name)") {
+                if m.mustAskAboutAccount { asksAboutAccount = true } else { m.handOff() }
+            }
+            .buttonStyle(.borderedProminent)
+            Picker("AI service", selection: $m.service) {
+                ForEach(AIService.allCases, id: \.self) { Text($0.name).tag($0) }
+            }
+            .labelsHidden().fixedSize()
+            Button("Save as text…", action: save)
+            Spacer()
+            LeaveButton(m: m)
+        }
+    }
+
+    private func save() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.plainText]
+        panel.nameFieldStringValue = "Session \(Date().formatted(.iso8601.year().month().day().dateSeparator(.dash))).txt"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try m.save(to: url) } catch { saveError = error.localizedDescription }
+    }
 }

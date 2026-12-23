@@ -55,7 +55,14 @@ final class SessionModel: ObservableObject {
     /// Says that one side was never heard, if so.
     @Published var oneSidedNotice = ""
     /// Where Copy and open takes the text.
-    @Published var service = AIService.chatGPT
+    @Published var service: AIService { didSet { settings.service = service } }
+    /// The text last put on the clipboard and where it was meant for, while
+    /// it may still be there.
+    @Published private(set) var copied: (text: String, to: AIService)?
+    /// Says that Relay's text has been taken off the clipboard on request.
+    @Published private(set) var cleared = false
+    /// The hand-off texts that have been copied or saved.
+    @Published private(set) var handedOff: Set<String> = []
 
     /// Why the transcript on hand can't be handed off, and the button that
     /// puts it right if one can. Nil once it has been de-identified.
@@ -141,6 +148,7 @@ final class SessionModel: ObservableObject {
         deidentifyTest = DeidentifyTest(deidentifying: self.deidentifying)
         checkup = Checkup(gather: checks ?? Checkup.everything(settings: settings, setup: self.setup), fixer: fixer)
         format = settings.format
+        service = settings.service
         refreshDeidentify()
         // Downloaded, removed or found faulty. After the hop, since this
         // fires before the change.
@@ -300,8 +308,16 @@ final class SessionModel: ObservableObject {
         refreshDeidentify()
     }
 
-    /// Whether leaving the session now would lose something: its transcript.
-    var hasUnkeptWork: Bool { !transcript.isEmpty }
+    /// Whether there is a transcript that hasn't been copied or saved as it
+    /// stands.
+    var hasUnkeptWork: Bool {
+        guard let text = handoffText?.text else { return !transcript.isEmpty }
+        return !handedOff.contains(text)
+    }
+
+    /// Whether the app going now would lose something: that, or a session
+    /// still being heard or transcribed.
+    var wouldLoseSession: Bool { capture != nil || hasUnkeptWork }
 
     /// Whether the checks can be opened: not while a session is being
     /// transcribed or something is in progress, since they take the screen.
@@ -346,7 +362,46 @@ final class SessionModel: ObservableObject {
 
     /// Writes the hand-off text to the file the clinician chose: the one way
     /// anything of a session gets onto the disk.
-    func save(to url: URL) throws {}
+    func save(to url: URL) throws {
+        guard let text = handoffText?.text else { throw CocoaError(.fileWriteUnknown) }
+        try Data(text.utf8).write(to: url, options: .atomic)
+        handedOff.insert(text)
+    }
+
+    /// Whether the clinician has still to say that their account with the
+    /// chosen service is covered. Copy only goes to no service.
+    var mustAskAboutAccount: Bool { service != .copyOnly && !settings.isAccountCovered(service) }
+
+    /// Their answer that it is, which is remembered.
+    func accountIsCovered() { settings.accountCovered(service) }
+
+    /// Copies the hand-off text and brings up the chosen service, to paste it
+    /// into. Does nothing until the question about the account is answered.
+    func handOff() {
+        guard !mustAskAboutAccount, let text = handoffText?.text else { return }
+        // For this Mac only, so not for Universal Clipboard, and marked so
+        // that clipboard managers don't keep it.
+        pasteboard.prepareForNewContents(with: .currentHostOnly)
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        guard pasteboard.writeObjects([item]) else { return }
+        copied = (text, service)
+        cleared = false
+        handedOff.insert(text)
+        service.open(with: launcher)
+    }
+
+    /// Takes Relay's text off the clipboard. Whatever has been copied since
+    /// is someone else's, and stays.
+    func clearClipboard() {
+        guard let copied else { return }
+        if pasteboard.string(forType: .string) == copied.text {
+            pasteboard.clearContents()
+            cleared = true
+        }
+        self.copied = nil
+    }
 
     /// Reports what this app can do: its own permissions and speech
     /// recognition, and de-identification.
@@ -388,6 +443,9 @@ final class SessionModel: ObservableObject {
         capture = nil
         liveLines = []; heard = ""; removal = nil; lineTimes = []; pauses = []
         silentSide = nil; oneSidedNotice = ""; deidentifyError = ""
+        clearClipboard()
+        cleared = false
+        handedOff = []
         phase = .idle
         refreshDeidentify()
     }

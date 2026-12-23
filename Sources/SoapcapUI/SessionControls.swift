@@ -28,7 +28,7 @@ struct LeaveButton: View {
             Button("Cancel", role: .cancel) {}
             Button("Discard", role: .destructive) { m.newSession() }
         } message: {
-            Text("The transcript can't be got back.")
+            Text("It hasn’t been handed off or saved, and the transcript can’t be got back.")
         }
     }
 }

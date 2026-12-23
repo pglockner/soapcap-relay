@@ -79,19 +79,31 @@ struct Uninstaller {
 
 /// The button in Settings that removes the app and everything it put on the Mac.
 struct UninstallButton: View {
+    let session: SessionModel
+
     var body: some View {
         Button { ask() } label: { Text("Uninstall Soapcap Relay…").foregroundStyle(.red) }
     }
 
-    @MainActor private func ask(_ uninstaller: Uninstaller = Uninstaller()) {
+    /// Asks, saying too what an open session would lose, and says whether to
+    /// go ahead. On a yes the session is let go there and then, so that
+    /// quitting has nothing left to ask about.
+    @MainActor static func confirm(_ uninstaller: Uninstaller, leaving session: SessionModel) -> Bool {
         let question = NSAlert()
         question.alertStyle = .warning
         question.messageText = "Uninstall Soapcap Relay?"
         question.informativeText = uninstaller.summary
+            + (session.wouldLoseSession ? "\n\nThe session that’s open hasn’t been handed off or saved, and will be lost." : "")
         // Beside a destructive button macOS gives Return to neither; Escape is Cancel's.
         question.addButton(withTitle: "Cancel")
         question.addButton(withTitle: "Uninstall").hasDestructiveAction = true
-        guard question.runModal() == .alertSecondButtonReturn else { return }
+        guard question.runModal() == .alertSecondButtonReturn else { return false }
+        session.newSession()
+        return true
+    }
+
+    @MainActor private func ask(_ uninstaller: Uninstaller = Uninstaller()) {
+        guard Self.confirm(uninstaller, leaving: session) else { return }
         Task { @MainActor in
             uninstaller.removeData()
             uninstaller.forget()
