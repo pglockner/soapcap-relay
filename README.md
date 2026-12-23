@@ -62,3 +62,7 @@ swift test
 [`Checks/README.md`](Checks/README.md). `swift run DeidentifyProbe FILE`
 de-identifies a file, and `swift run CaptureProbe 15` prints what it hears.
 The code's module names are still `Soapcap…`.
+
+`Assets/relay.icns` and `icon.png` are rendered from `Assets/icon.svg`
+(`icon-small.svg` at 16 and 32 pixels) with headless Chromium, and packed with
+`iconutil -c icns`.

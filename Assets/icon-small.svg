@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="teal" x1="0" y1="24" x2="0" y2="1000" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1a5f6b"/>
+      <stop offset="1" stop-color="#0d2127"/>
+    </linearGradient>
+    <linearGradient id="rust" x1="0" y1="24" x2="0" y2="1000" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#a94010"/>
+      <stop offset="1" stop-color="#3d1f0b"/>
+    </linearGradient>
+    <clipPath id="squircle">
+      <rect x="24" y="24" width="976" height="976" rx="190"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#squircle)">
+    <rect x="24" y="24" width="488" height="976" fill="url(#teal)"/>
+    <rect x="512" y="24" width="488" height="976" fill="url(#rust)"/>
+  </g>
+
+  <!-- Simplified for 16 and 32 px: slightly wider gapless shapes, solid bubble -->
+  <g fill="#ffffff">
+    <rect x="130" y="410" width="88" height="204" rx="24"/>
+    <rect x="262" y="294" width="88" height="436" rx="24"/>
+    <rect x="394" y="176" width="88" height="672" rx="24"/>
+  </g>
+
+  <g fill="#ffffff">
+    <rect x="572" y="324" width="312" height="304" rx="74"/>
+    <path d="M 572 522 L 572 692 C 572 716 594 724 612 706 L 716 610 Z"/>
+  </g>
+</svg>
