@@ -17,7 +17,7 @@ The first time, a setup screen asks for two permissions: **Microphone**, for you
 - **Pause** stops listening, and **Resume** carries on. The session's time shows in the menu bar while it runs.
 - **Stop** ends the session. It can't be taken up again.
 
-Closing the window doesn't quit the app, and a recording goes on. **Window › Soapcap Relay** (Cmd-0), the Dock icon or the time in the menu bar brings it back. Quit with Cmd-Q.
+Closing the window doesn't quit the app, and a recording goes on. **Window › Soapcap Relay** (Cmd-0) brings it back, and so do the Dock icon and, while recording, **Show Soapcap Relay** under the time in the menu bar. Quit with Cmd-Q.
 
 ## The transcript
 
