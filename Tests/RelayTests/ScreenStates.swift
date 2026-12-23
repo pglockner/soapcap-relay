@@ -15,7 +15,7 @@ import XCTest
     case recording, paused, working, error
     case transcript, wordPicked = "transcript-word-picked", phrasePicked = "transcript-phrase-with-offer"
     case searchFound = "transcript-search", searchInside = "transcript-search-inside-words", searchNothing = "transcript-search-nothing"
-    case joinedWord = "transcript-joined-word-offered", manyOffers = "transcript-more-than-four-offers"
+    case joinedWord = "transcript-joined-word-offered", otherWriting = "transcript-written-another-way", manyOffers = "transcript-more-than-four-offers"
     case removed = "transcript-removed", noNames = "transcript-no-names", notDeidentified = "transcript-not-deidentified"
     case downloading = "transcript-model-downloading", discardAsked = "transcript-discard-question"
     case handoff, handoffClaude = "handoff-claude", handoffCopyOnly = "handoff-copy-only", handoffDAP = "handoff-dap"
@@ -38,6 +38,7 @@ import XCTest
         case .notDeidentified, .downloading: Desk(Self.session, files: .partial)
         case .noNames: Desk(long)
         case .joinedWord: Desk(["Therapist: How is Smith?", "Client: Smith is fine. Pat Smith-Jones wrote from smith@fakemail.example."])
+        case .otherWriting: Desk(["Therapist: How is Mc Donald?", "Client: Mc Donald is fine. We met at Mc-Donald's."])
         case .manyOffers: Desk(["Client: Castleford, Castlebridge, Castleton, Newcastle, Castlerock and Castlemaine."])
         case .silentSide: Desk(["Therapist: Hi Bob, can you hear me?"])
         default: Desk(Self.session)
@@ -100,6 +101,7 @@ import XCTest
         case .searchFound: m.removal?.type("Sunday")
         case .searchInside, .manyOffers: m.removal?.type("Castle")
         case .joinedWord: m.removal?.type("Smith")
+        case .otherWriting: m.removal?.type("McDonald")
         case .searchNothing: m.removal?.type("Priya")
         case .removed: m.removal?.type("Sam"); m.removal?.remove()
         case .downloading: desk.stall(); await screen.press("download")

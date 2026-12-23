@@ -127,6 +127,17 @@ final class HiddenWindow: NSWindow {
         buttons.first { $0.isEnabled && $0.name.localizedCaseInsensitiveContains(name) }
     }
 
+    /// The kinds of view on the screen whose text can be selected, and so
+    /// copied with Command-C. SwiftUI puts one over text made selectable.
+    var selectable: [String] {
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        return all(view).filter { view in
+            if let text = view as? NSTextView { return text.isSelectable }
+            if let field = view as? NSTextField { return field.isSelectable && !field.isEditable }
+            return view.responds(to: #selector(NSText.copy(_:))) || String(describing: type(of: view)).contains("TextInteraction")
+        }.map { String(describing: type(of: $0)) }
+    }
+
     // MARK: doing
 
     /// Presses the button whose name contains `name`; false when there is none to press.

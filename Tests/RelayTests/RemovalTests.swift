@@ -62,6 +62,13 @@ final class RemovalTests: XCTestCase {
         }
     }
 
+    private func offered(_ r: Removal) -> [String] { (r.asked?.offers ?? []).map { "\($0.word.lowercased()) \($0.count)" } }
+
+    private func tickAll(_ r: inout Removal) { for offer in r.asked?.offers ?? [] { r.tick(offer.id, true) } }
+
+    /// A word's letters and figures, whatever stands between them.
+    private func letters(_ word: String) -> String { word.lowercased().filter { $0.isLetter || $0.isNumber } }
+
     private func pickedWords(_ r: Removal) -> String? {
         r.picked.map { run in r.pieces(ofTurn: run.turn)[run.pieces].map(\.text).joined() }
     }
@@ -94,6 +101,15 @@ final class RemovalTests: XCTestCase {
         // A short word with an s after it is another word, not its plural.
         try await check("not every s is a plural", ["I know it is. I do."], .click("I"), .type("I"), found: 2,
                         leaves: ["[REMOVED_1] know it is. [REMOVED_1] do."])
+        for (one, many) in [("Jones", "Joneses"), ("Ross", "Rosses"), ("Cox", "Coxes"), ("Walsh", "Walshes"), ("Lopez", "Lopezes")] {
+            try await check("a plural es", ["\(one) rang. The \(many) did, all the \(many.uppercased()), and \(one)'s son."], .click(one), .click(many), .type(one.lowercased()), .type(many),
+                            found: 4, leaves: ["[REMOVED_1] rang. The [REMOVED_1] did, all the [REMOVED_1], and [REMOVED_1]'s son."])
+        }
+        // An es makes a plural only after a sound like s: Jones isn't more than one Jon.
+        try await check("not every es is a plural", ["Jon met Jones and the Joneses."], .click("Jon"), .type("Jon"), found: 1,
+                        leaves: ["[REMOVED_1] met Jones and the Joneses."])
+        try await check("nor the other way round", ["Jon met Jones and the Joneses."], .click("Jones"), .click("Joneses"), .type("Jones"), found: 2,
+                        leaves: ["Jon met [REMOVED_1] and the [REMOVED_1]."])
     }
 
     func testC5_namesInsideLongerWordsStay() async throws {
@@ -110,7 +126,6 @@ final class RemovalTests: XCTestCase {
         let turns = ["Smith rang. Pat Smith-Jones did, and Smith-Jones's mother.", "Write to smith@fakemail.example or Pat.Smith, not Jones/Smith.",
                      "Smithson, the Smithsonian and goldsmith-made are others; Smith."]
         let joined = ["smith-jones 2", "smith@fakemail.example 1", "pat.smith 1", "jones/smith 1"]
-        func offered(_ r: Removal) -> [String] { (r.asked?.offers ?? []).map { "\($0.word.lowercased()) \($0.count)" } }
         for ask in [Ask.click("Smith"), .type("smith"), .type("Smith's")] {
             var r = try await removal(turns)
             try self.ask(ask, of: &r)
@@ -177,6 +192,15 @@ final class RemovalTests: XCTestCase {
                         leaves: ["[REMOVED_1] пришёл. Да, [REMOVED_1]!"])
     }
 
+    func testC5_accentsAreIgnored() async throws {
+        try await check("with an accent or without", ["Jose met Josette. José left, JOSÉ's bag stayed, and Jose\u{301}."], .click("Jose"), .click("José"), .type("jose"), .type("José"), .type("JOSÉ"),
+                        found: 4, leaves: ["[REMOVED_1] met Josette. [REMOVED_1] left, [REMOVED_1]'s bag stayed, and [REMOVED_1]."])
+        try await check("wherever it is", ["Zoe, Zoë. Emilie and Émilie Núñez, Emilie Nunez."], .type("Zoe"), .click("Zoë"), found: 2,
+                        leaves: ["[REMOVED_1], [REMOVED_1]. Emilie and Émilie Núñez, Emilie Nunez."])
+        try await check("in a phrase", ["Zoe, Zoë. Emilie and Émilie Núñez, Emilie Nunez."], .type("emilie nunez"), .type("Émilie Núñez"), found: 2,
+                        leaves: ["Zoe, Zoë. Emilie and [REMOVED_1], [REMOVED_1]."])
+    }
+
     func testC5_aWordBesideATokenIsStillAWord() async throws {
         try await check("after a token", ["[FIRST_NAME_1] Denholm called, Denholm did."], .click("Denholm"), .type("denholm"), found: 2,
                         leaves: ["[FIRST_NAME_1] [REMOVED_1] called, [REMOVED_1] did."])
@@ -233,10 +257,226 @@ final class RemovalTests: XCTestCase {
             XCTAssertEqual(words(r), ["I work at [REMOVED_1] now.", "[REMOVED_1] is big, the work isn't.", "[REMOVED_1]'s office, [REMOVED_1]."])
             XCTAssertEqual(r.removedCount, 4)
         }
+        // Nor is a word joined to one of its names passed over, and "Smithson" is still another word.
+        var smith = try await removal(["Pat Smith rang. Mrs. Smith-Jones did not, nor Smithson."])
+        smith.type("Pat Smith")
+        XCTAssertEqual(offered(smith), ["smith-jones 1"])
+        XCTAssertEqual(smith.asked?.offers.first?.isTicked, false)
+        tickAll(&smith)
+        smith.remove()
+        XCTAssertEqual(words(smith), ["[REMOVED_1] rang. Mrs. [REMOVED_1] did not, nor Smithson."])
         // An ordinary word of the phrase isn't a name, and isn't offered.
         var r = try await removal(["We went to Castlebridge. I went to bed."])
         try ask(.pick("to", "Castlebridge"), of: &r)
         XCTAssertEqual(r.asked?.offers.map(\.word), [])
+    }
+
+    /// Few people type a capital in a search, and speech recognition leaves
+    /// some out: one anywhere is enough to tell a name by.
+    func testC5_aPhrasesNamesAreKnownByACapitalAnywhere() async throws {
+        let cases: [(String, [String], [Ask], Set<String>)] = [
+            ("a capital in the phrase as it stands", ["Pat Smith rang. Then pat did, and smith too."], [.type("pat smith"), .type("PAT SMITH"), .pick("Pat", "Smith")], ["pat 1", "smith 1"]),
+            ("a capital only where each stands alone", ["pat smith rang.", "Pat did, Smith didn't."], [.type("pat smith"), .pick("pat", "smith")], ["pat 1", "smith 1"]),
+            ("a capital only in what was typed", ["pat smith rang.", "pat did, smith didn't."], [.type("Pat Smith")], ["pat 1", "smith 1"]),
+            ("one of the places has it", ["pat smith rang.", "a pat on the back from Pat."], [.type("pat smith"), .pick("pat", "smith")], ["pat 2"]),
+            ("two letters are enough", ["Jo Smith came. Jo left."], [.type("Jo Smith"), .type("jo smith"), .pick("Jo", "Smith")], ["jo 1"]),
+            ("also where it is small", ["jo smith came.", "Jo left."], [.type("jo smith"), .pick("jo", "smith")], ["jo 1"]),
+            ("one letter is not", ["J Smith came. J left."], [.type("J Smith"), .pick("J", "Smith")], []),
+            ("ordinary words are not", ["We went to Castlebridge. I went to bed, we did."], [.type("went to castlebridge"), .pick("went", "Castlebridge")], []),
+        ]
+        for (what, turns, asks, expected) in cases {
+            for ask in asks {
+                var r = try await removal(turns)
+                try self.ask(ask, of: &r)
+                XCTAssertEqual(r.asked?.found, 1, "\(what), \(ask)")
+                XCTAssertEqual(Set(offered(r)), expected, "\(what), \(ask)")
+                XCTAssertEqual(r.asked?.offers.count, expected.count, "\(what), \(ask): each once")
+                XCTAssertEqual(r.asked?.offers.contains { $0.isTicked }, false, "\(what), \(ask)")
+                let before = r.transcript
+                tickAll(&r)
+                r.remove()
+                let left = words(r).joined(separator: " ").lowercased().split { !$0.isLetter }.map(String.init)
+                for name in expected { XCTAssertFalse(left.contains(String(name.split(separator: " ")[0])), "\(what), \(ask): \(words(r))") }
+                XCTAssertFalse(words(r).joined().contains("[REMOVED_2]"), "\(what): they get the phrase's token")
+                r.undo()
+                XCTAssertEqual(r.transcript, before, what)
+            }
+        }
+    }
+
+    // MARK: the same letters written another way
+
+    /// Each lot is one name in all the ways it may have been written down,
+    /// and the words of each to click on.
+    private static let writings: [[(String, [String])]] = [
+        [("McDonald", ["McDonald"]), ("Mc Donald", ["Mc", "Donald"])],
+        [("Castlebridge", ["Castlebridge"]), ("Castle Bridge", ["Castle", "Bridge"])],
+        [("DeShawn", ["DeShawn"]), ("De Shawn", ["De", "Shawn"])],
+        [("Maryanne", ["Maryanne"]), ("Mary Anne", ["Mary", "Anne"]), ("Mary-Anne", ["Mary-Anne"])],
+        [("Smith-Jones", ["Smith-Jones"]), ("Smith Jones", ["Smith", "Jones"])],
+        [("OBrien", ["OBrien"]), ("O'Brien", ["O'Brien"]), ("O Brien", ["O", "Brien"])],
+        [("JR", ["JR"]), ("J.R.", ["J.R"]), ("J. R.", ["J", "R"])],
+        [("555123", ["555123"]), ("555-123", ["555-123"]), ("555 123", ["555", "123"])],
+        [("Vanderberg", ["Vanderberg"]), ("Van der Berg", ["Van", "Berg"])],
+    ]
+
+    func testC5_theSameLettersWrittenAnotherWayAreOfferedWhenTheWordIsFound() async throws {
+        for ways in Self.writings {
+            let turns = ways.map { "I saw \($0.0) today." }
+            for (own, (asked, clicks)) in ways.enumerated() {
+                let click = clicks.count == 1 ? Ask.click(clicks[0], turn: own) : .pick(clicks[0], clicks[1], turn: own)
+                for ask in [click, .type(asked), .type(asked.lowercased())] {
+                    let what = "\(ask) among \(ways.map(\.0))"
+                    var r = try await removal(turns)
+                    guard (try? self.ask(ask, of: &r)) != nil else { continue }
+                    XCTAssertEqual(r.asked?.found, 1, what)
+                    XCTAssertEqual(r.asked?.hits.map(\.turn), [own], "\(what): what isn't ticked isn't removed")
+                    XCTAssertEqual(r.asked?.offers.reduce(0) { $0 + $1.count }, ways.count - 1, "\(what): \(offered(r))")
+                    XCTAssertEqual(r.asked?.offers.contains { $0.isTicked }, false, what)
+                    for offer in r.asked?.offers ?? [] { XCTAssertEqual(letters(offer.word), letters(asked), "\(what): the offer reads as it stands") }
+                    XCTAssertEqual(r.asked?.places.map(\.turn), Array(ways.indices), "\(what): each can be looked at")
+
+                    let before = r.transcript
+                    var unticked = r
+                    unticked.remove()
+                    for turn in turns.indices where turn != own { XCTAssertEqual(words(unticked)[turn], turns[turn], what) }
+                    tickAll(&r)
+                    XCTAssertEqual(r.asked?.hits.count, ways.count, what)
+                    r.remove()
+                    // The last period of "J. R." may stay behind.
+                    XCTAssertEqual(words(r).map { $0.replacingOccurrences(of: "].", with: "]") }, turns.map { _ in "I saw [REMOVED_1] today." }, what)
+                    XCTAssertEqual(r.removedCount, ways.count, what)
+                    r.undo()
+                    XCTAssertEqual(r.transcript, before, "\(what): all of it was one removal")
+                    XCTAssertEqual(r.removedCount, 0)
+                }
+            }
+        }
+    }
+
+    func testC5_theSameLettersWrittenAnotherWayAreOfferedWhenTheWordIsNot() async throws {
+        for ways in Self.writings {
+            for (own, (asked, _)) in ways.enumerated() {
+                let turns = ways.indices.filter { $0 != own }.map { "I saw \(ways[$0].0) today." }
+                for typed in [asked, asked.lowercased(), " \(asked) "] {
+                    let what = "“\(typed)” in \(turns)"
+                    var r = try await removal(turns)
+                    r.type(typed)
+                    XCTAssertEqual(r.asked?.found, 0, what)
+                    XCTAssertEqual(r.asked?.hits, [], what)
+                    XCTAssertEqual(r.asked?.offers.reduce(0) { $0 + $1.count }, turns.count, "\(what): \(offered(r))")
+                    XCTAssertEqual(r.asked?.places.map(\.turn), Array(turns.indices), what)
+                    tickAll(&r)
+                    r.remove()
+                    XCTAssertEqual(words(r).map { $0.replacingOccurrences(of: "].", with: "]") }, turns.map { _ in "I saw [REMOVED_1] today." }, what)
+                    r.undo()
+                    XCTAssertEqual(words(r), turns, what)
+                }
+            }
+        }
+    }
+
+    func testC5_anotherWritingIsFoundLikeAnyWord() async throws {
+        func check(_ typed: String, _ line: String, _ count: Int, leaves: String, line at: UInt = #line) async throws {
+            var r = try await removal([line])
+            r.type(typed)
+            tickAll(&r)
+            XCTAssertEqual(r.asked?.hits.count, count, "“\(typed)” in “\(line)”: \(offered(r))", line: at)
+            r.remove()
+            XCTAssertEqual(words(r), [leaves], "“\(typed)”", line: at)
+        }
+        try await check("McDonald", "MC DONALD's car, the Mc Donalds, a mc-donald, and \"Mc Donald\"!", 4,
+                        leaves: "[REMOVED_1]'s car, the [REMOVED_1], a [REMOVED_1], and \"[REMOVED_1]\"!")
+        try await check("Mc Donald", "Mc Donald rang; McDonald's car, and the McDonalds.", 3,
+                        leaves: "[REMOVED_1] rang; [REMOVED_1]'s car, and the [REMOVED_1].")
+        try await check("OBrien", "O’Brien, O'Brien's and the O’Briens.", 3, leaves: "[REMOVED_1], [REMOVED_1]'s and the [REMOVED_1].")
+        try await check("Marijose", "Mari José and Mari-Jose came.", 2, leaves: "[REMOVED_1] and [REMOVED_1] came.")
+        // The rest of a longer name goes with it, and is counted once.
+        try await check("DeShawn Smith", "DeShawn Smith rang. De Shawn Smith did, and Smith did.", 3,
+                        leaves: "[REMOVED_1] rang. [REMOVED_1] did, and [REMOVED_1] did.")
+        try await check("Smith Jones", "Smith Jones rang. Smith-Jones did, and Jones did.", 3,
+                        leaves: "[REMOVED_1] rang. [REMOVED_1] did, and [REMOVED_1] did.")
+    }
+
+    func testC5_lettersThatOnlyHappenToJoinUpAreNotFound() async throws {
+        for (typed, line) in [("Sam", "It was a man, his amp."), ("Theo", "the other one"), ("Maryanne", "Rosemary Anne came."), ("Maryanne", "Mary Annette came."),
+                              ("DeShawn", "de Shawna made Shawn go"), ("McDonald", "Mc Donaldson"), ("JR", "J. Ramirez, and AJ R."), ("555123", "555 1234 or 1555 123")] {
+            var r = try await removal([line])
+            r.type(typed)
+            XCTAssertEqual(r.asked?.found, 0, "“\(typed)” in “\(line)”")
+            XCTAssertEqual(r.asked?.places, [], "“\(typed)” in “\(line)”: \(offered(r))")
+        }
+        var r = try await removal(["Sam was a man."])
+        r.type("Sam")
+        XCTAssertEqual(offered(r), [], "nor when the word itself is found")
+    }
+
+    func testC5_anotherWritingIsNeverAcrossTurnsTokensOrARemovedWord() async throws {
+        for turns in [["I saw Mc", "Donald came"], ["Mc [DATE_1] Donald"], ["Mc[DATE_1]Donald"], ["Mc-[DATE_1]-Donald"], ["[LAST_NAME_1] Mc", "[LAST_NAME_1]", "Donald"]] {
+            var r = try await removal(turns)
+            r.type("McDonald")
+            XCTAssertEqual(r.asked?.found, 0)
+            XCTAssertEqual(r.asked?.places, [], "\(turns)")
+        }
+        var r = try await removal(["Mc Priya Donald on [DATE_1]"])
+        r.type("Priya")
+        r.remove()
+        for typed in ["McDonald", "DATE1", "date 1", "REMOVED1", "removed 1", "McREMOVED1", "on DATE 1"] {
+            r.type(typed)
+            tickAll(&r)
+            XCTAssertEqual(r.asked?.places.filter { run in r.pieces(ofTurn: run.turn)[run.pieces].contains { $0.kind == .token } }, [], "“\(typed)” takes in a token")
+            if typed != "on DATE 1" { XCTAssertEqual(r.asked?.places, [], "“\(typed)”") }
+        }
+    }
+
+    /// Names thrown together in every order, beyond what the cases above
+    /// think of. With everything offered ticked: no way of writing what was
+    /// asked for is left, nothing else is gone, and the counts are right.
+    func testC5_nothingAskedForIsLeftHoweverItIsWritten() async throws {
+        let some = ["Mc", "Donald", "McDonald", "Mc-Donald", "Ann", "Annann", "Ann-Ann", "O'Brien", "O", "Brien", "J.R.", "J.", "R.", "JR", "and", "[DATE_1]"]
+        let asked = ["McDonald", "Mc Donald", "AnnAnn", "Ann Ann", "OBrien", "O'Brien", "O Brien", "JR", "J. R."]
+        var seed: UInt64 = 7
+        func next(_ below: Int) -> Int {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Int((seed >> 33) % UInt64(below))
+        }
+        var offers = 0
+        for _ in 0..<150 {
+            let start = try await removal((0..<2).map { _ in (0..<7).map { _ in some[next(some.count)] }.joined(separator: " ") })
+            for typed in asked {
+                // One failure tells enough; hundreds would bury the other checks'.
+                if (testRun?.failureCount ?? 0) > 0 { return }
+                var r = start
+                r.type(typed)
+                let what = "“\(typed)” in \(words(start))"
+                tickAll(&r)
+                guard let found = r.asked else { return XCTFail(what) }
+                let count = found.found + found.offers.reduce(0) { $0 + $1.count }
+                offers += found.offers.count
+                XCTAssertEqual(found.hits.count, count, "\(what): the counts don't add up")
+                let taken = found.hits.flatMap { run in run.pieces.map { Removal.Place(turn: run.turn, piece: $0) } }
+                guard Set(taken).count == taken.count else { return XCTFail("\(what): two places overlap") }
+                var expected = start.transcript.lines.indices.map { start.pieces(ofTurn: $0).map(\.text) }
+                for run in found.hits {
+                    let word = letters(expected[run.turn][run.pieces].joined()), isWhole = word == letters(typed)
+                    let isPart = typed.split(separator: " ").contains { $0.count > 1 && !$0.contains(".") && word.contains(letters(String($0))) }
+                    XCTAssertTrue(isWhole || typed.contains(" ") && isPart, "\(what): “\(word)” is something else")
+                    for piece in run.pieces { expected[run.turn][piece] = piece == run.pieces.lowerBound ? "[REMOVED_1]" : "" }
+                }
+                r.remove()
+                XCTAssertEqual(words(r), expected.map { $0.joined() }, what)
+                XCTAssertEqual(r.removedCount, count, what)
+                for part in words(r).flatMap({ $0.split(separator: #/\[[A-Z]+_1\]/#) }) {
+                    let left = part.split(separator: " ").map { letters(String($0)) }.filter { !$0.isEmpty }
+                    for from in left.indices { for to in from..<left.count {
+                        XCTAssertNotEqual(left[from...to].joined(), letters(typed), "\(what): still in \(words(r))")
+                    } }
+                }
+                if count > 0 { r.undo() }
+                XCTAssertEqual(r.transcript, start.transcript, what)
+            }
+        }
+        XCTAssertGreaterThan(offers, 500, "hardly anything was offered, so this shows little")
     }
 
     // MARK: picking
@@ -474,10 +714,25 @@ final class RemovalTests: XCTestCase {
         for word in stride(from: 0, to: distinct.count, by: distinct.count / 25).map({ distinct[$0] }) {
             var r = start
             r.type(word)
-            let gone = all.filter { $0 == word || $0 == word + "s" }.count
-            XCTAssertEqual(r.asked?.found, gone, word)
+            // An es is a plural only after such an ending.
+            let same = [word, word + "s"] + (["x", "z", "ch", "sh"].contains { word.hasSuffix($0) } ? [word + "es"] : [])
+            XCTAssertEqual(r.asked?.found, all.filter { same.contains($0) }.count, word)
             r.remove()
-            XCTAssertEqual(cut(r).filter { !$0.hasPrefix("removed_") }, all.filter { $0 != word && $0 != word + "s" }, "after removing “\(word)”")
+            XCTAssertEqual(cut(r).filter { !$0.hasPrefix("removed_") }, all.filter { !same.contains($0) }, "after removing “\(word)”")
+        }
+
+        // Two words of it typed as one: found wherever they stand together,
+        // neither being half of a longer word.
+        let pairs = start.transcript.lines.flatMap { $0.words.matches(of: #/ ([a-z]{4,}) ([a-z]{4,}) /#).map { (String($0.output.1), String($0.output.2)) } }
+        guard pairs.count > 300 else { return XCTFail("the hour's words aren't there: \(pairs.count)") }
+        for (one, two) in stride(from: 0, to: pairs.count, by: pairs.count / 15).map({ pairs[$0] }) {
+            var r = start
+            r.type(one + two)
+            for offer in r.asked?.offers ?? [] where letters(offer.word) == one + two { r.tick(offer.id, true) }
+            XCTAssertGreaterThan(r.asked?.hits.count ?? 0, 0, "“\(one + two)” isn't found as “\(one) \(two)”")
+            r.remove()
+            let together = try Regex(" " + one + " " + two + " ").ignoresCase()
+            XCTAssertFalse(r.transcript.text.contains(together), "“\(one) \(two)” is still there")
         }
     }
 }

@@ -19,11 +19,11 @@ the one `SOAPCAP_DEIDENTIFY_MODEL` names, and say SKIP when there is none.
 `--notes` stops unless `RELAY_NOTES_MODEL` names the model to write with.
 
 **The checks are fixed.** `check.sh`, `Checks/` and `Tests/RelayTests/` are as
-they are at the tag `checks-v2`, and a run says so, and fails, when they
+they are at the tag `checks-v3`, and a run says so, and fails, when they
 aren't. When one looks wrong, write down why and leave it. The tests call the
 app by the names they were given (`Removal`, `DeidentifiedTranscript`,
 `HandoffText`, `SessionModel.handoffText`, `Launcher`,
-`AppDelegate.beforeQuit` and so on), so those stay; what is behind them is
+`AppDelegate.session` and so on), so those stay; what is behind them is
 free. Buttons are found by the names they have in the approved mockup. The
 question on quitting is an `NSAlert` run with `runModal()`, which the checks
 answer without showing it.
@@ -45,16 +45,16 @@ window that never comes up.
 | C1 | By the compiler's list of public symbols, a hand-off text comes only from de-identifying; no other way out in the source; Report a Problem copies and opens nothing of a session, before de-identifying, after it or while recording |
 | C2 | A session is de-identified whatever the settings say; no switch for it |
 | C3 | A model that is missing, damaged or failing: the transcript stays, it says why, the fix works, and nothing gets out |
-| C4 | Setup asks for the model; Start warns without it |
-| C5 | Finding and removing words, from a table of cases and over the hour-long session; removed words are gone from the screen, the copy and the file; words joined to the one asked for ("Smith-Jones") are offered; the bar shows four offers and how many more |
+| C4 | Setup asks for the model; Start warns without it; a permission answered after Start leaves the recording on the screen and running |
+| C5 | Finding and removing words, from a table of cases and over the hour-long session; removed words are gone from the screen, the copy and the file; words joined to the one asked for ("Smith-Jones"), a phrase's names, and the same letters written another way ("Mc Donald") are offered, the last also with names thrown together at random; the bar shows four offers and how many more |
 | C6 | Labels are roles from a list, whatever is stored; nowhere to type one |
 | C7 | Role words stay, other occupations go, also with the real model |
 | C8 | A long transcript without names found says so |
-| D1 | The text shown, copied and saved is the same in each format |
+| D1 | The text shown, copied and saved is the same in each format; it can't be selected on the screen |
 | D2 | The text equals the saved examples; the length is the session's |
 | D3 | A silent side, either one, is warned of and told to the AI |
 | D4 | On a test clipboard: marked private, and for this Mac only |
-| D5 | Cleared on request, on New session and on Quit, unless something else was copied since; the app is given the session it clears for |
+| D5 | Cleared on request, on New session, on Quit and when a word is removed or put back, unless something else was copied since; Clear clipboard stays whichever format is chosen; the app is given the session it clears for |
 | D6 | With stand-ins: the app if installed, else the website, nothing added to the address; Copy only opens nothing |
 | D7 | Asked once for each service, remembered; the reminder stays |
 | D8 | The file is the text; a failed save says so; no second way to save |

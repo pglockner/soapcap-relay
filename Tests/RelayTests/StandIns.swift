@@ -121,6 +121,11 @@ final class NoNetwork: URLProtocol {
     /// What the clipboard held as something was opened.
     private(set) var heldAtOpening: String?
     var checks: [Check] = []
+    /// While true, looking the Mac over hasn't finished.
+    var isSlowToCheck = false
+    /// While true, macOS's question about a permission hasn't been answered.
+    var isWaitingForAnswer = false
+    private(set) var permissionsAskedFor = 0
     var now = Date(timeIntervalSince1970: 1_000_000)
 
     nonisolated static let bob = ["Therapist: Hi Bob, how was the week with Sam?", "Client: Fine. Sam came on Sunday, and Bob's sister too."]
@@ -166,7 +171,19 @@ final class NoNetwork: URLProtocol {
             launcher: Launcher(appURL: { [weak self] in self?.appsAskedFor.append($0); return self?.installed[$0] },
                                openApp: { [weak self] in self?.openedApps.append($0); self?.noteClipboard() },
                                openPage: { [weak self] in self?.openedPages.append($0); self?.noteClipboard() }),
-            checks: { [weak self] in self?.checks ?? [] })
+            fixer: Checkup.Fixer(open: { _ in }, askForMicrophone: { [weak self] in await self?.askForPermission() },
+                                 askForCallAudio: { [weak self] in await self?.askForPermission() }),
+            checks: { [weak self] in await self?.look() ?? [] })
+    }
+
+    private func look() async -> [Check] {
+        while isSlowToCheck { try? await Task.sleep(nanoseconds: 10_000_000) }
+        return checks
+    }
+
+    private func askForPermission() async {
+        permissionsAskedFor += 1
+        while isWaitingForAnswer { try? await Task.sleep(nanoseconds: 10_000_000) }
     }
 
     private func noteClipboard() { heldAtOpening = clipboard.string(forType: .string) }
