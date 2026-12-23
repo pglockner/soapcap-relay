@@ -23,7 +23,7 @@ Closing the window doesn't quit the app. Quit with Cmd-Q.
 
 De-identifying runs by itself when the session stops. It replaces names, phone numbers, dates and similar details with tokens such as `[FIRST_NAME_1]`. It is best effort and can miss things, so read the result.
 
-If it missed something, click the word. Shift-click another word in the same turn to take in everything between them, or shift-click a picked word to drop it. Or type the word in the search field (Cmd-F). A bar says how often it is found; **Remove** takes out every one and leaves a numbered token. **Undo** brings the latest back.
+If it missed something, click the word. Shift-click another word in the same turn to take in everything between them, or shift-click a picked word to drop it. Or type the word in the search field (Cmd-F). A bar says how often it is found, and offers other ways it may be written ("Mc Donald" for "McDonald"). **Remove** takes out every place it was found and leaves a numbered token. **Undo** brings the latest back. A name that was misheard can't be found by searching, so read the transcript through.
 
 If the model is missing, damaged or fails, the transcript stays on screen and the banner says how to fix it. It can't be handed off until it has been de-identified.
 
@@ -33,7 +33,7 @@ Choose **Hand off**, then SOAP, DAP or BIRP. The screen shows the exact text tha
 
 - **Copy and open ChatGPT** or **Claude** copies the text and opens the app, or the website. Paste with Cmd-V. **Copy only** just copies.
 - **Save as text…** writes the same text to a file you choose.
-- **Clear clipboard** takes the copied text off the clipboard. A new session and quitting do that too, if it is still there.
+- **Clear clipboard** takes the copied text off the clipboard. Removing or undoing a word, a new session and quitting do that too, if it is still there.
 
 The first time you use a service, it asks whether your account there is covered by a BAA. Leaving a session you haven't copied or saved asks first.
 
@@ -51,7 +51,7 @@ If one side of the call was silent, the screen says so, and the text asks the AI
 - Audio is never written to disk. A session is held in memory and is gone when you start a new one or quit, unless you save it as text.
 - Nothing from a session leaves this Mac until you hand it off. The only download is the de-identification model, from huggingface.co.
 - De-identifying is best effort, so treat what you hand off as patient information.
-- Hand it only to an account covered by a business associate agreement (BAA) with you. A BAA covers an account and named features, not a brand. ChatGPT Plus, Pro and Business accounts have none, and neither do Claude Free, Pro, Max and Team accounts (checked December 2026).
+- Hand it only to an account covered by a business associate agreement (BAA) with you. A BAA covers an account and named features, not a brand. ChatGPT Free, Go, Plus, Pro and Business accounts have none, and neither do Claude Free, Pro, Max and Team accounts (checked December 2026).
 - The copied text is marked private for clipboard managers and isn't shared with your other devices.
 - This is not legal advice.
 
