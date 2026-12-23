@@ -18,4 +18,15 @@ final class RemovalOfferTests: XCTestCase {
         removal.remove()
         XCTAssertEqual(removal.transcript.text, "Client: [REMOVED_1] called. Mrs. [REMOVED_1] did not.\nClient: Smithson did.")
     }
+
+    /// With no capital anywhere neither word is known as a name. The words are
+    /// still there, so saying the phrase isn't would be wrong.
+    func testAPhraseWhoseWordsOnlyStandApartInSmallLettersOffersThem() async throws {
+        let transcript = try await Deidentifier(detector: FindsNothing()).transcript("Client: then pat came, and smith did too.")
+        var removal = Removal(transcript)
+        removal.type("pat smith")
+        XCTAssertEqual(removal.asked?.found, 0)
+        XCTAssertEqual(removal.asked?.offers.map(\.word), ["pat", "smith"])
+        XCTAssertEqual(removal.asked?.hits, [])
+    }
 }

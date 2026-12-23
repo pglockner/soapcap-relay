@@ -220,6 +220,11 @@ public struct Removal: Equatable, Sendable {
         var taken = Set(main.flatMap(Self.places))
         var more = writings(of: phrase, besides: &taken).map { (run: $0.run, isOnItsOwn: false) }
         for name in names(in: own, found: main) { more += writings(of: name, besides: &taken) }
+        // A phrase of which nothing is found, not even a name: rather than
+        // that it isn't there, its words that are.
+        if own.count > 1 && main.isEmpty && more.isEmpty {
+            for word in own where word.letters.count > 1 { more += writings(of: word.letters, besides: &taken) }
+        }
         // Nothing is the word typed, but some words may have it in them.
         if picked == nil && own.count == 1 && main.isEmpty && phrase.count > 1 {
             for (turn, pieces) in turns.enumerated() {
