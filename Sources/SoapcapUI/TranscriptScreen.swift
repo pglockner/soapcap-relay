@@ -56,8 +56,14 @@ struct TranscriptScreen: View {
             .autocorrectionDisabled()
             .frame(width: 210)
             .focused($searching)
-            // Return goes on to the next place, and with Shift back.
-            .onSubmit { step(NSEvent.modifierFlags.contains(.shift) ? -1 : 1) }
+            .onSubmit(submit)
+    }
+
+    /// Return in the search field goes on to the next place, and with Shift back.
+    private func submit() {
+        if NSEvent.modifierFlags.contains(.shift) { return step(-1) }
+        change { $0.pressReturn(inSearchField: true) }
+        stepping = true
     }
 
     /// Command-F and Command-Z, on buttons that aren't seen.
