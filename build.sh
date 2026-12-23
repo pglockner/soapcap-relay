@@ -21,7 +21,7 @@ id="${RELAY_BUNDLE_ID:-com.jukenzie.soapcap-relay}"
 app="${RELAY_OUT:-$here/build}/Soapcap Relay.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp Assets/soapcap.icns "$app/Contents/Resources/soapcap.icns"
+cp Assets/relay.icns "$app/Contents/Resources/relay.icns"
 # The formats' instructions are data files; the app reads them from its Resources.
 cp -R Sources/SoapcapNote/Resources/prompts "$app/Contents/Resources/prompts"
 bin=$(swift build -c release --show-bin-path)
@@ -45,7 +45,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleName</key><string>Soapcap Relay</string>
   <key>CFBundleIdentifier</key><string>$id</string>
   <key>CFBundleExecutable</key><string>Soapcap Relay</string>
-  <key>CFBundleIconFile</key><string>soapcap</string>
+  <key>CFBundleIconFile</key><string>relay</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$build</string>
