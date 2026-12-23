@@ -5,7 +5,8 @@
 # Developer ID Application identity for a build to hand to notarize.sh.
 # RELAY_BUNDLE_ID and RELAY_OUT give a build its own identifier and
 # folder, so that one signed another way can sit beside the usual one with
-# permissions of its own.
+# permissions of its own. RELAY_TEST_SESSIONS=1 makes a trial build, with a
+# Test menu of made-up sessions.
 set -eu
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cd "$here"
@@ -24,6 +25,11 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Assets/relay.icns "$app/Contents/Resources/relay.icns"
 # The formats' instructions are data files; the app reads them from its Resources.
 cp -R Sources/SoapcapNote/Resources/prompts "$app/Contents/Resources/prompts"
+# The app has a Test menu when these are there.
+if [ "${RELAY_TEST_SESSIONS:-}" = 1 ]; then
+  mkdir "$app/Contents/Resources/test-sessions"
+  cp Tests/RelayTests/Fixtures/sessions/*.txt Assets/test-sessions/*.txt "$app/Contents/Resources/test-sessions/"
+fi
 bin=$(swift build -c release --show-bin-path)
 cp "$bin/Soapcap" "$app/Contents/MacOS/Soapcap Relay"
 # Resource bundles of the packages the app links (one holds the Metal library

@@ -1,0 +1,16 @@
+Therapist: Good to see you, Jo. Last time you were going to tell Mr. McDonald about the new schedule. Did that happen?
+Client: Sort of. I saw Mc Donald on Monday, but Maryanne was there too, so we mostly talked about her.
+Therapist: Mary Anne is your manager?
+Client: She's the office manager. Will is the one I report to. Will said he will look at it.
+Therapist: And how did that land with you?
+Client: I didn't love it. Will's answers are always like that. I sat in my car in Castlebridge and cried for a while.
+Therapist: That sounds heavy. Who did you talk to afterward?
+Client: My sister. She married into the Smith family, well, she's a Smith-Jones now.
+Therapist: Is that the same Smith you mentioned from your running group?
+Client: No, that's Pat Smith. Two different Smiths. Too many Joneses and Smiths in Jo's life, right?
+Therapist: Let's make a plan for Sundays, since those have been hard. What could next Sunday look like?
+Client: A walk with Pat, maybe. And I should email McDonald. The address he gave me is d.mcdonald@example.com.
+Therapist: Could you send it before our next session?
+Client: Yes. O'Brien in HR wants a copy too. The form says OBrien, but it's O'Brien.
+Therapist: All right. We'll see how it went next week. Take care, Jo.
+Client: Thanks. Bye.

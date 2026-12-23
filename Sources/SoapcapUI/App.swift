@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 public struct SoapcapApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = SessionModel()
+    private let testSessions = TestSession.all()
 
     public init() {}
 
@@ -61,6 +62,7 @@ public struct SoapcapApp: App {
                 AcknowledgementsCommand()
             }
             HelpCommands()
+            if !testSessions.isEmpty { TestMenu(m: model, sessions: testSessions) }
         }
         Window("Acknowledgements", id: "acknowledgements") { AcknowledgementsView() }
         Window("Soapcap Relay Help", id: HelpView.window) { HelpView() }

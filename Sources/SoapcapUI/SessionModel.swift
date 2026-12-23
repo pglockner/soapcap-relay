@@ -308,6 +308,15 @@ final class SessionModel: ObservableObject {
         }
     }
 
+    /// Takes up a session heard some other time, at the point where Stop
+    /// hands one over. Only from a fresh start.
+    func takeUp(_ segments: [Segment], mic: String, system: String, seconds: Int) {
+        guard phase == .idle else { return }
+        labels = (mic, system)
+        elapsed = seconds
+        finalize(segments)
+    }
+
     /// Folds a line into the live strip: a speaker's in-progress line is
     /// replaced by each newer one until it is final.
     func heard(_ line: LiveLine) {
