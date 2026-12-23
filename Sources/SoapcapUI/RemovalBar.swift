@@ -22,6 +22,8 @@ struct RemovalBar: View {
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
         .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+        // All of it shows: the transcript above gives up the room.
+        .fixedSize(horizontal: false, vertical: true)
         .background {
             let box = RoundedRectangle(cornerRadius: 8)
             if removal.asked == nil {
