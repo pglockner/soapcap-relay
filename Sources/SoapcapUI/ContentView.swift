@@ -5,6 +5,7 @@ struct ContentView: View {
     @EnvironmentObject var m: SessionModel
     /// The version whose beta notice was last acknowledged.
     @AppStorage(SessionSettings.Key.betaNoticeSeen) private var betaNoticeSeen = ""
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -35,5 +36,6 @@ struct ContentView: View {
         .toolbar { SessionBar(m: m) }
         // The bar says the app's name itself, beside its icon.
         .toolbar(removing: .title)
+        .onAppear { AppDelegate.showWindow = { openWindow(id: SessionMenu.window) } }
     }
 }

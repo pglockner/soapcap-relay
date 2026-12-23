@@ -140,6 +140,7 @@ final class SessionModel: ObservableObject {
     /// the checks were gathered: when the app opened, or whenever Check was
     /// last chosen.
     @Published var needsAttention = false
+    private var hasLookedOver = false
     let settings: SessionSettings
     /// The labels this session was recorded with; Settings may change mid-session.
     private var labels = (mic: "", system: "")
@@ -456,7 +457,10 @@ final class SessionModel: ObservableObject {
     /// Looks the Mac over as the app opens. On a first launch, or after a
     /// permission or the model went, the checks screen is the place to start.
     /// Anything else in the way is left for the Ready screen to point at.
+    /// Once only: a window that comes back shows the screen it was on.
     func setUpIfNeeded() {
+        guard !hasLookedOver else { return }
+        hasLookedOver = true
         Task {
             let checks = await checkup.gather()
             needsAttention = checks.needAttention

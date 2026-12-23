@@ -6,6 +6,8 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The session on screen, asked about and told when the app quits.
     @MainActor static var session: SessionModel?
+    /// Brings the session's window up, opening it again if it was closed.
+    @MainActor static var showWindow: (() -> Void)?
     var uninstaller = Uninstaller()
 
     /// Nothing an earlier run fetched is kept.
@@ -15,6 +17,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         Self.session?.clearClipboard()
+    }
+
+    /// The window only shows the session: closing it ends nothing. macOS
+    /// would otherwise quit an app whose one window has closed.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// The Dock icon brings the window back, whatever else is open.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        Self.showWindow?()
+        return true
     }
 
     /// A question here is an `NSAlert` run with `runModal()`: the window may
@@ -44,7 +56,8 @@ public struct SoapcapApp: App {
     public init() {}
 
     public var body: some Scene {
-        WindowGroup("Soapcap Relay", id: SessionMenu.window) {
+        // One window: a second could only show the same session.
+        Window("Soapcap Relay", id: SessionMenu.window) {
             ContentView().environmentObject(model)
                 .frame(minWidth: 560, minHeight: 420)
                 .task {
@@ -52,6 +65,8 @@ public struct SoapcapApp: App {
                     model.setUpIfNeeded()
                 }
         }
+        // Its line in the Window menu, which is there while it is closed too.
+        .keyboardShortcut("0")
         // Tall enough the first time for the setup screen to show every row.
         .defaultSize(width: 640, height: 600)
         // macOS would keep a picture of the window, session and all, to bring it back.

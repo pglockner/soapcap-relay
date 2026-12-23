@@ -37,6 +37,9 @@ made-up sessions.
 The app's Help explains a session, removing words and handing off. It is in
 [`help.md`](Sources/SoapcapUI/Resources/Help/help.md).
 
+Closing the window ends nothing: the app keeps running, and **Window › Soapcap
+Relay** brings it back.
+
 ## Privacy
 
 - Audio is never written to disk. Session text is written only when you

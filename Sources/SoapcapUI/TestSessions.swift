@@ -44,11 +44,15 @@ struct TestMenu: Commands {
     @ObservedObject var m: SessionModel
     let sessions: [TestSession]
     @AppStorage(SessionSettings.Key.betaNoticeSeen) private var betaNoticeSeen = ""
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandMenu("Test") {
             ForEach(sessions) { session in
-                Button("\(session.name) (\(session.minutes) min)") { session.load(into: m) }
+                Button("\(session.name) (\(session.minutes) min)") {
+                    session.load(into: m)
+                    openWindow(id: SessionMenu.window)
+                }
             }
             // Only from the Ready screen.
             .disabled(m.phase != .idle || Beta.needsNotice(version: AppVersion.current.marketing, seen: betaNoticeSeen))

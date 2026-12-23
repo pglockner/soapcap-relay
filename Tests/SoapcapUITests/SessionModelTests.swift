@@ -480,6 +480,25 @@ final class SessionModelTests: XCTestCase {
         XCTAssertFalse(fine.needsAttention)
     }
 
+    /// The window asks each time it appears, and one that comes back has to
+    /// show the screen it left.
+    func testAWindowThatComesBackDoesNotBringUpTheSetupScreenAgain() async {
+        let needed = [Check("Microphone", .warning, "ask")]
+        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, deidentifying: deidentifier,
+                             checks: { needed })
+        m.setUpIfNeeded()
+        await waitFor("setup") { m.phase == .checks(needed) }
+        m.back()
+        m.setUpIfNeeded()
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(m.phase, .idle)
+    }
+
+    /// macOS quits an app whose only window closes, unless it is told not to.
+    func testClosingTheWindowDoesNotQuit() {
+        XCTAssertFalse(AppDelegate().applicationShouldTerminateAfterLastWindowClosed(.shared))
+    }
+
     func testWhatNeedsAttentionFollowsTheLastCheck() async {
         var found = [Check("Microphone", .ok, "fine"), Check("Call audio", .failed, "off")]
         let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, deidentifying: deidentifier,
