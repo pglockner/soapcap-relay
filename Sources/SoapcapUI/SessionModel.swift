@@ -56,9 +56,8 @@ final class SessionModel: ObservableObject {
     @Published var oneSidedNotice = ""
     /// Where Copy and open takes the text.
     @Published var service: AIService { didSet { settings.service = service } }
-    /// The text last put on the clipboard and where it was meant for, while
-    /// it may still be there.
-    @Published private(set) var copied: (text: String, to: AIService)?
+    /// What Relay last put on the clipboard, while it may still be there.
+    @Published private(set) var copied: Copied?
     /// Says that Relay's text has been taken off the clipboard on request.
     @Published private(set) var cleared = false
     /// The hand-off texts that have been copied or saved.
@@ -94,8 +93,33 @@ final class SessionModel: ObservableObject {
     /// What to take care over, under the transcript.
     var notice: String {
         [oneSidedNotice,
-         noNamesFound ? "No names were found. If anyone was named in this session, the name is still in the transcript: read it through." : ""]
+         noNamesFound ? "No names were found. If anyone was named in this session, the name is still in the transcript: read it through." : "",
+         holdsOlderCopy ? Self.olderCopy : ""]
             .filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    /// A copy of the hand-off text, as it was put on the clipboard.
+    struct Copied {
+        let text: String
+        /// The transcript it holds, and where it was meant for.
+        let transcript: String
+        let to: AIService
+        /// The clipboard's count of changes once it was on it.
+        let change: Int
+    }
+
+    static let olderCopy = "The clipboard still holds the copy from before your last change."
+
+    /// Whether what Relay copied is still on the clipboard. Told by the count
+    /// of changes, not by reading it: macOS asks the person before an app
+    /// reads what another app put there.
+    private var copyIsThere: Bool { copied?.change == pasteboard.changeCount }
+
+    /// Whether the clipboard holds a transcript that has been changed since,
+    /// so that pasting it would hand over what has been removed.
+    var holdsOlderCopy: Bool {
+        guard let copied, let removal else { return false }
+        return copied.transcript != removal.transcript.text && copyIsThere
     }
 
     /// The words said, speaker labels aside. Times are kept apart from the
@@ -378,7 +402,7 @@ final class SessionModel: ObservableObject {
     /// Copies the hand-off text and brings up the chosen service, to paste it
     /// into. Does nothing until the question about the account is answered.
     func handOff() {
-        guard !mustAskAboutAccount, let text = handoffText?.text else { return }
+        guard !mustAskAboutAccount, let text = handoffText?.text, let removal else { return }
         // For this Mac only, so not for Universal Clipboard, and marked so
         // that clipboard managers don't keep it.
         pasteboard.prepareForNewContents(with: .currentHostOnly)
@@ -386,7 +410,7 @@ final class SessionModel: ObservableObject {
         item.setString(text, forType: .string)
         item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
         guard pasteboard.writeObjects([item]) else { return }
-        copied = (text, service)
+        copied = Copied(text: text, transcript: removal.transcript.text, to: service, change: pasteboard.changeCount)
         cleared = false
         handedOff.insert(text)
         service.open(with: launcher)
@@ -395,12 +419,11 @@ final class SessionModel: ObservableObject {
     /// Takes Relay's text off the clipboard. Whatever has been copied since
     /// is someone else's, and stays.
     func clearClipboard() {
-        guard let copied else { return }
-        if pasteboard.string(forType: .string) == copied.text {
+        if copyIsThere {
             pasteboard.clearContents()
             cleared = true
         }
-        self.copied = nil
+        copied = nil
     }
 
     /// Reports what this app can do: its own permissions and speech

@@ -31,11 +31,11 @@ If the model is missing, damaged or fails, the transcript stays on screen and th
 
 Choose **Hand off**, then SOAP, DAP or BIRP. The screen shows the exact text that will go.
 
-- **Copy and open ChatGPT** or **Claude** copies the text and opens the app, or the website. Paste with Cmd-V. **Copy only** just copies. The first time for each service, it asks whether your account is covered by a BAA.
+- **Copy and open ChatGPT** or **Claude** copies the text and opens the app, or the website. Paste with Cmd-V. **Copy only** just copies.
 - **Save as text…** writes the same text to a file you choose.
 - **Clear clipboard** takes the copied text off the clipboard. A new session and quitting do that too, if it is still there.
 
-Leaving a session you haven't copied or saved asks first.
+The first time you use a service, it asks whether your account there is covered by a BAA. Leaving a session you haven't copied or saved asks first.
 
 If one side of the call was silent, the screen says so, and the text asks the AI to leave that side's sections for you.
 

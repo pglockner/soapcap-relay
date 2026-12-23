@@ -31,6 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Beside a destructive button macOS gives Return to neither; Escape is Cancel's.
             question.addButton(withTitle: "Cancel")
             question.addButton(withTitle: "Quit").hasDestructiveAction = true
+            // Quit can be chosen from the Dock with another app in front.
+            sender.activate()
             guard question.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
         }
         guard let beforeQuit = Self.beforeQuit else { return .terminateNow }

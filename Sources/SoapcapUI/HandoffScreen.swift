@@ -71,10 +71,11 @@ struct HandoffScreen: View {
         }
     }
 
-    /// What the strip says while the clipboard holds this text, or once it
-    /// has been cleared.
+    /// What the strip says while the clipboard holds this text or an older
+    /// one, or once it has been cleared.
     private func clipboardMessage(for text: String) -> String? {
         if m.cleared { return "Clipboard cleared." }
+        if m.holdsOlderCopy { return SessionModel.olderCopy }
         guard let copied = m.copied, copied.text == text else { return nil }
         return copied.to == .copyOnly ? "Copied." : "Copied. In \(copied.to.name), start a new chat and paste with ⌘V."
     }

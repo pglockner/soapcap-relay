@@ -173,6 +173,22 @@ final class SessionModelTests: XCTestCase {
         XCTAssertFalse(m.hasUnkeptWork)
     }
 
+    /// A word removed after copying is still in the copy on the clipboard.
+    func testACopyMadeBeforeARemovalIsSaidToBeStillThere() async {
+        let m = await recording(FakeCapture(hello))
+        m.stop()
+        await deidentifying(m)
+        m.service = .copyOnly
+        m.handOff()
+        XCTAssertFalse(m.holdsOlderCopy)
+        m.removal?.type("hello")
+        m.removal?.remove()
+        XCTAssertTrue(m.holdsOlderCopy)
+        XCTAssertTrue(m.notice.contains(SessionModel.olderCopy))
+        m.handOff()
+        XCTAssertFalse(m.holdsOlderCopy)
+    }
+
     func testDeidentifyRunsOnTheTranscriptAndThenTheNote() async {
         let m = await recording(FakeCapture(hello))
         m.stop()
