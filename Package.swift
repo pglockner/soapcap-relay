@@ -11,6 +11,8 @@ let package = Package(
     dependencies: [
         // OpenMed's on-device PII model runtime. Pinned to the version soapcap tested.
         .package(url: "https://github.com/maziyarpanahi/openmed.git", exact: "2.5.0"),
+        // The tokenizer OpenMed reads with, for asking what it can read. OpenMed's own pin.
+        .package(url: "https://github.com/huggingface/swift-transformers.git", exact: "0.1.24"),
     ],
     targets: [
         // Pure logic with no UI, processes or frameworks beyond Foundation.
@@ -24,7 +26,8 @@ let package = Package(
         // De-identifying: the text rules around a detector, with no model of its own.
         .target(name: "SoapcapDeidentify", path: "Sources/SoapcapDeidentify"),
         // The model behind de-identifying. The only target that pulls in OpenMedKit.
-        .target(name: "SoapcapPII", dependencies: ["SoapcapDeidentify", .product(name: "OpenMedKit", package: "openmed")],
+        .target(name: "SoapcapPII", dependencies: ["SoapcapDeidentify", .product(name: "OpenMedKit", package: "openmed"),
+                                                   .product(name: "Transformers", package: "swift-transformers")],
                 path: "Sources/SoapcapPII"),
         .executableTarget(name: "DeidentifyProbe", dependencies: ["SoapcapPII"], path: "Sources/DeidentifyProbe"),
         .executableTarget(name: "CaptureProbe", dependencies: ["SoapcapCapture"], path: "Sources/CaptureProbe"),

@@ -1,4 +1,5 @@
 import XCTest
+import OpenMedKit
 import SoapcapDeidentify
 @testable import SoapcapPII
 
@@ -32,6 +33,29 @@ final class OpenMedDetectorTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? ModelCheckError, .damaged(file: "config.json"))
         }
+    }
+
+    /// Leaving such a finding out would hand off what it found.
+    func testAFindingThatCannotBePlacedIsAFailureNotSomethingToSkip() throws {
+        let text = "My name is Jordan."
+        func finding(_ start: Int, _ end: Int) -> EntityPrediction {
+            EntityPrediction(label: "first_name", text: "Jordan", confidence: 0.9, start: start, end: end)
+        }
+        XCTAssertEqual(String(text[try OpenMedDetector.span(finding(11, 17), in: text).range]), "Jordan")
+        for (start, end) in [(11, 11), (18, 18), (11, 24), (-1, 4)] {
+            XCTAssertThrowsError(try OpenMedDetector.span(finding(start, end), in: text), "\(start)..<\(end)")
+        }
+    }
+
+    /// The tokenizer gives up on a word over 100 letters long, and says
+    /// [UNK]. Where the text has those very letters further on, the search
+    /// for them jumped there, past every name between.
+    func testAWordTooLongToReadHidesNoNameAfterIt() async throws {
+        try XCTSkipUnless(ModelFiles.isReady(), "the de-identification model isn't installed")
+        let long = String(repeating: "ha", count: 60)
+        let result = try await Deidentifier(detector: OpenMedDetector())
+            .deidentify("Client: \(long). Then Kevin Becker met Dana Whitfield. [UNK]", kind: .transcript)
+        XCTAssertEqual(result.text, "Client: \(long). Then [FIRST_NAME_1] [LAST_NAME_1] met [FIRST_NAME_2] [LAST_NAME_2]. [UNK]")
     }
 }
 
