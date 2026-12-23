@@ -2,11 +2,8 @@ import AppKit
 import SoapcapCore
 import SwiftUI
 
-/// Quitting: whether to ask first, what has to finish before the app goes,
-/// and what is cleared away as it does.
+/// Quitting: whether to ask first, and what is cleared away as the app goes.
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    /// What has to finish before the app goes, if anything has.
-    @MainActor static var beforeQuit: (() async -> Void)?
     /// The session on screen, asked about and told when the app quits.
     @MainActor static var session: SessionModel?
     var uninstaller = Uninstaller()
@@ -35,12 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             sender.activate()
             guard question.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
         }
-        guard let beforeQuit = Self.beforeQuit else { return .terminateNow }
-        Task { @MainActor in
-            await beforeQuit()
-            sender.reply(toApplicationShouldTerminate: true)
-        }
-        return .terminateLater
+        return .terminateNow
     }
 }
 
@@ -61,6 +53,8 @@ public struct SoapcapApp: App {
         }
         // Tall enough the first time for the setup screen to show every row.
         .defaultSize(width: 640, height: 600)
+        // macOS would keep a picture of the window, session and all, to bring it back.
+        .restorationBehavior(.disabled)
         .commands {
             CommandGroup(replacing: .appInfo) {
                 AboutCommand()

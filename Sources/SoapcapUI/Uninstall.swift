@@ -116,9 +116,6 @@ struct UninstallButton: View {
                         last.informativeText = "Everything Soapcap Relay downloaded is gone. Drag Soapcap Relay itself to the Trash to finish."
                         last.runModal()
                     }
-                    // A quit that waited for anything would wait for ever: nothing
-                    // more on the main queue runs until this returns.
-                    AppDelegate.beforeQuit = nil
                     NSApp.terminate(nil)
                 }
             }
