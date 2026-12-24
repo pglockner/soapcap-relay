@@ -75,6 +75,13 @@ final class OpenMedDetectorTests: XCTestCase {
         XCTAssertEqual(result.text, "Client: \(long). Then [FIRST_NAME_1] [LAST_NAME_1] met [FIRST_NAME_2] [LAST_NAME_2]. [UNK]")
     }
 
+    func testATokenTypedInTheTextHidesNoPartOfTheNameAfterIt() async throws {
+        try XCTSkipUnless(ModelFiles.isReady(), "the de-identification model isn't installed")
+        let result = try await Deidentifier(detector: OpenMedDetector())
+            .deidentify("Client: [MASK] Maskell asked Dana Whitfield.", kind: .transcript)
+        XCTAssertEqual(result.text, "Client: [MASK] [LAST_NAME_1] asked [FIRST_NAME_1] [LAST_NAME_2].")
+    }
+
     func testAWordTooLongToReadTakesNoNameOrAddressWithIt() async throws {
         try XCTSkipUnless(ModelFiles.isReady(), "the de-identification model isn't installed")
         let deidentifier = Deidentifier(detector: OpenMedDetector())
@@ -125,6 +132,13 @@ final class LegibleTests: XCTestCase {
 
     func testWhatCannotBeReadIsASpaceAndNothingElseMoves() {
         XCTAssertEqual(Legible.copy(of: "Dana😀Whitfield 한 came.", tokens: standInTokens), "Dana Whitfield   came.")
+    }
+
+    /// OpenMedKit gives these tokens no place, so it looked for the start of
+    /// the next word inside them.
+    func testATokenTypedInTheTextIsReadWithoutItsBrackets() {
+        XCTAssertEqual(Legible.copy(of: "[MASK] Maskell [SEP][CLS] [PAD] [sic] [UNK]", tokens: standInTokens),
+                       " MASK  Maskell  SEP  CLS   PAD  [sic] [UNK]")
     }
 
     func testOfAWordTooLongOnlyThePieceThatCannotBeReadIsBlanked() {

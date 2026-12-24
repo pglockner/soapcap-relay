@@ -27,7 +27,12 @@ enum Legible {
             characters[scalar] = known
             return known ? scalar : " "
         }
-        let known = String(String.UnicodeScalarView(scalars))
+        var known = String(String.UnicodeScalarView(scalars))
+        // Typed in the text, these come out as tokens OpenMedKit gives no
+        // place, so it looks for the next word inside them. Read without brackets.
+        for token in ["[CLS]", "[SEP]", "[PAD]", "[MASK]"] {
+            known = known.replacingOccurrences(of: token, with: " \(token.dropFirst().dropLast()) ", options: .literal)
+        }
 
         // Known characters can still make a piece it can't read, one over 100
         // letters long. Only that piece is blanked: a name that punctuation
