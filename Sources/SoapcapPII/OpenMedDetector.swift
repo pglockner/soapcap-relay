@@ -38,12 +38,21 @@ public actor OpenMedDetector: PIIDetector {
 
     public func spans(in text: String) async throws -> [Span] {
         let model = try await loaded()
-        let read = Legible.copy(of: text, by: model.tokenizer)
         let windows = windows
-        return try windows.flatMap { window in
-            try model.pii.extractPIIChunked(read, confidenceThreshold: Self.confidence,
-                                            chunkTokenLimit: window.limit, tokenOverlap: window.overlap)
-        }.map { try Self.span($0, in: text) }
+        return try Self.spans(in: text, tokens: { model.tokenizer.tokenize(text: $0) }) { read in
+            try windows.flatMap { window in
+                try model.pii.extractPIIChunked(read, confidenceThreshold: Self.confidence,
+                                                chunkTokenLimit: window.limit, tokenOverlap: window.overlap)
+            }
+        }
+    }
+
+    /// What one reading of `text` gives: `find` reads a copy the tokenizer
+    /// can follow, and its findings are placed in the text as written.
+    static func spans(in text: String, tokens: (String) -> [String],
+                      find: (String) throws -> [EntityPrediction]) throws -> [Span] {
+        let read = Legible.copy(of: text, tokens: tokens)
+        return try find(read).map { try span($0, in: text) } + Legible.addresses(in: text, copiedAs: read)
     }
 
     /// Where a finding stands in `text`. One that is empty or lies past the
