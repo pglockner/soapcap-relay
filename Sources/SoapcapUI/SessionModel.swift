@@ -444,14 +444,15 @@ final class SessionModel: ObservableObject {
     }
 
     /// Reports what this app can do: its own permissions and speech
-    /// recognition, and de-identification.
+    /// recognition, and de-identification. The screen is the checks' from this
+    /// call on, so nothing can begin while they are gathered.
     func diagnose() {
         let gen = generation
+        phase = .working("Checking…")
         Task {
-            phase = .working("Checking…")
             let checks = await checkup.gather()
             needsAttention = checks.needAttention
-            if gen == generation { phase = .checks(checks) }
+            if gen == generation, phase == .working("Checking…") { phase = .checks(checks) }
         }
     }
 

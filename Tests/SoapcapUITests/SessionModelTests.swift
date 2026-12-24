@@ -454,6 +454,22 @@ final class SessionModelTests: XCTestCase {
         XCTAssertEqual(m.phase, .idle)
     }
 
+    /// Gathering the checks takes a moment, and a session begun or taken up
+    /// in it would have them put up over it.
+    func testNothingBeginsWhileTheChecksAreGathered() async {
+        let capture = FakeCapture(hello)
+        let found = [Check("Microphone", .ok, "fine")]
+        let m = SessionModel(pasteboard: scratch, makeCapture: { capture }, settings: settings, deidentifying: deidentifier,
+                             checks: { found })
+        m.diagnose()
+        XCTAssertEqual(m.phase, .working("Checking…"))
+        m.start()
+        m.takeUp(hello, mic: "Therapist", system: "Client", seconds: 60)
+        await waitFor("checks") { m.phase == .checks(found) }
+        XCTAssertEqual(capture.calls, [])
+        XCTAssertEqual(m.transcript, "")
+    }
+
     func testALaunchWithoutPermissionsStartsOnTheSetupScreen() async {
         let needed = [Check("Microphone", .warning, "ask")]
         let first = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, deidentifying: deidentifier,
