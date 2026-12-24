@@ -16,7 +16,7 @@ import source
 import surface
 from swift_text import ROOT
 
-TAG = "checks-v5"
+TAG = "checks-v6"
 GUARDED = ("check.sh", "Checks", "Tests/RelayTests")
 REQUIREMENTS = {
     "A1": "its own name, ID, settings and folder", "A2": "Soapcap's own things are left alone", "A3": "never called plain Soapcap",
