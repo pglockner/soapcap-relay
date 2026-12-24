@@ -28,7 +28,7 @@ enum AIService: String, CaseIterable {
     var uncoveredAccounts: String {
         switch self {
         case .chatGPT: "ChatGPT Free, Go, Plus, Pro and Business accounts don’t have one (checked December 2026)."
-        case .claude: "Claude Free, Pro, Max and Team accounts don’t have one (checked December 2026)."
+        case .claude: "Claude Free, Pro, Max, Ultra and Team accounts don’t have one (checked December 2026)."
         case .copyOnly: ""
         }
     }
