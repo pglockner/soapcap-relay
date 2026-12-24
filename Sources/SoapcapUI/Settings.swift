@@ -41,10 +41,40 @@ struct SessionSettings {
     /// Who the call audio is.
     var systemLabel: String { roles.system.rawValue }
 
-    /// The language to transcribe; the Mac's unless one was chosen.
+    /// The language asked for: the one chosen, else the Mac's. What is
+    /// transcribed is `transcriptionLocale()`.
     var locale: Locale {
         let id = defaults.string(forKey: Key.language) ?? ""
         return Locale(identifier: id.isEmpty ? Locale.current.identifier : id)
+    }
+
+    /// The language to transcribe. Only English, since de-identifying has
+    /// only been tested in English.
+    func transcriptionLocale() async -> Locale {
+        Self.transcription(asked: locale, mac: .current, supported: await Readiness.supportedLanguages())
+    }
+
+    /// `asked` if it is an English in `supported`, else the Mac's if that
+    /// is, else US English.
+    static func transcription(asked: Locale, mac: Locale, supported: [Locale]) -> Locale {
+        Locale(identifier: english(asked, in: supported) ?? english(mac, in: supported) ?? "en-US")
+    }
+
+    /// What the language picker shows as chosen, which is what gets
+    /// transcribed: the stored English language, else "" for this Mac's
+    /// own, else US English.
+    static func languageChoice(stored: String, mac: Locale, supported: [Locale]) -> String {
+        english(Locale(identifier: stored), in: supported) ?? (english(mac, in: supported) == nil ? "en-US" : "")
+    }
+
+    /// `locale` as the recognizer writes it, if it is an English in
+    /// `supported`. Only language and region count: a Mac can add settings of
+    /// its own to them, such as another region's formats.
+    static func english(_ locale: Locale, in supported: [Locale]) -> String? {
+        guard locale.language.languageCode == .english, let region = locale.language.region else { return nil }
+        let tag = "en-\(region.identifier)"
+        // A Mac without speech recognition lists nothing; the checks say so.
+        return supported.isEmpty || supported.contains { $0.identifier(.bcp47) == tag } ? tag : nil
     }
 
     var format: String {
@@ -90,15 +120,22 @@ struct SettingsView: View {
                 Text("Each transcript line starts with one of these. They are roles, so a name can't get in that way.")
                     .foregroundStyle(.secondary)
             }
-            Section("Language") {
-                Picker("Transcribe in", selection: $language) {
-                    Text("This Mac's language").tag("")
-                    Divider()
+            Section {
+                Picker("Transcribe in", selection: shownLanguage) {
+                    if SessionSettings.english(.current, in: languages) != nil {
+                        Text("This Mac's language").tag("")
+                        Divider()
+                    }
                     ForEach(languages, id: \.identifier) { locale in
                         Text(Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier)
                             .tag(locale.identifier(.bcp47))
                     }
                 }
+            } header: {
+                Text("Language")
+            } footer: {
+                Text("Relay transcribes in English only, because de-identifying has only been tested in English.")
+                    .foregroundStyle(.secondary)
             }
             Section {
                 Toggle("Echo cancellation", isOn: $echoCancellation)
@@ -154,7 +191,12 @@ struct SettingsView: View {
         .formStyle(.grouped)
         // A fixed height that scrolls, to fit a laptop's screen.
         .frame(width: 440, height: 640)
-        .task { languages = await Readiness.supportedLanguages() }
+        .task { languages = await Readiness.supportedLanguages().filter { $0.language.languageCode == .english } }
+    }
+
+    private var shownLanguage: Binding<String> {
+        Binding(get: { SessionSettings.languageChoice(stored: language, mac: .current, supported: languages) },
+                set: { language = $0 })
     }
 
     /// Deletes the de-identification model. Not offered for a folder

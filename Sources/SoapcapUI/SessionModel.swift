@@ -240,13 +240,14 @@ final class SessionModel: ObservableObject {
         liveLines = []; stopwatch = Stopwatch(); elapsed = 0
         phase = .working("Starting…")
         labels = (settings.micLabel, settings.systemLabel)
-        let locale = settings.locale, echoCancellation = settings.echoCancellation
+        let echoCancellation = settings.echoCancellation
         let capture = makeCapture()
         self.capture = capture
         let gen = generation
         Task {
             do {
-                try await capture.start(micLabel: labels.mic, systemLabel: labels.system, locale: locale,
+                try await capture.start(micLabel: labels.mic, systemLabel: labels.system,
+                                        locale: await settings.transcriptionLocale(),
                                         echoCancellation: echoCancellation)
             } catch {
                 guard gen == generation else { return }

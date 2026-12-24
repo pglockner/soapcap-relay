@@ -42,7 +42,7 @@ If one side of the call was silent, the screen says so, and the text asks the AI
 ## Settings
 
 - **Speaker labels**: who your microphone is and who the call is.
-- **Language**: the language to transcribe in.
+- **Language**: which English to transcribe in. Relay transcribes in English only, because de-identifying has only been tested in English.
 - **Echo cancellation**: keeps the call, played by the Mac's own speakers, out of your side.
 - **De-identification**: download, test or remove the model.
 

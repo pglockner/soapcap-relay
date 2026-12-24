@@ -19,7 +19,7 @@ struct Checkup {
     /// Everything the app looks at: its own permissions and speech
     /// recognition, and de-identification.
     static func everything(settings: SessionSettings, setup: ModelSetup) -> () async -> [Check] {
-        { await Readiness.checks(locale: settings.locale) + [await setup.check()] }
+        { await Readiness.checks(locale: settings.transcriptionLocale()) + [await setup.check()] }
     }
 
     /// Does what a button stands for. macOS answers a permission question
