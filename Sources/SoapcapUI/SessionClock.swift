@@ -23,6 +23,8 @@ struct SessionClock: View {
                     .symbolEffect(.breathe, isActive: isLive && !reduceMotion)
             }
             .font(.title3)
+            // The symbols differ a little in height; the clock stays put.
+            .frame(height: 20)
             Text(Self.text(elapsed))
                 .font(.system(size: 56, weight: .light))
                 .monospacedDigit()
