@@ -561,6 +561,49 @@ final class SessionModelTests: XCTestCase {
         XCTAssertEqual(seen.did, ["ask microphone", "ask call audio", "open https://example.com"])
     }
 
+    /// Both permission questions can be answered within moments of each other,
+    /// and the look taken for the first can be the slower to come back.
+    func testTheLatestLookAtTheChecksWins() async {
+        let before = [Check("Microphone", .ok, "fine"), Check("Call audio", .failed, "off")]
+        let after = [Check("Microphone", .ok, "fine"), Check("Call audio", .ok, "fine")]
+        var looks: [CheckedContinuation<[Check], Never>] = []
+        var fixer = SessionModel.Fixer()
+        fixer.askForMicrophone = {}
+        fixer.askForCallAudio = {}
+        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, deidentifying: deidentifier,
+                             fixer: fixer, checks: { await withCheckedContinuation { looks.append($0) } })
+        m.perform(.askForMicrophone)
+        await waitFor("the first look") { looks.count == 1 }
+        m.perform(.askForCallAudio)
+        await waitFor("the second look") { looks.count == 2 }
+        looks[1].resume(returning: after)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        looks[0].resume(returning: before)
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(m.phase, .checks(after))
+        XCTAssertFalse(m.needsAttention)
+    }
+
+    /// One already on its way back when the checks are asked for is overtaken
+    /// too: it mustn't be what "Checking…" turns into.
+    func testALookThatComesBackAsTheChecksAreAskedForDoesNotCount() async {
+        let before = [Check("Microphone", .ok, "fine"), Check("Call audio", .failed, "off")]
+        let after = [Check("Microphone", .ok, "fine"), Check("Call audio", .ok, "fine")]
+        var looks: [CheckedContinuation<[Check], Never>] = []
+        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, deidentifying: deidentifier,
+                             checks: { await withCheckedContinuation { looks.append($0) } })
+        m.setUpIfNeeded()
+        await waitFor("the first look") { looks.count == 1 }
+        looks[0].resume(returning: before)
+        m.diagnose()        // before the first has had its turn
+        await waitFor("the second look") { looks.count == 2 }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(m.phase, .working("Checking…"))
+        looks[1].resume(returning: after)
+        await waitFor("checks") { m.phase == .checks(after) }
+        XCTAssertFalse(m.needsAttention)
+    }
+
     func testTheDeidentifyCheckFollowsTheModelFiles() {
         XCTAssertEqual(ModelSetup.check(state: .ready).status, .ok)
         // Without it nothing can be handed off, so the setup screen asks.

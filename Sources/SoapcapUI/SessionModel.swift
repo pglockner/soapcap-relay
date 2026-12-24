@@ -161,6 +161,8 @@ final class SessionModel: ObservableObject {
     private var timer: Timer?
     /// Bumped by newSession() so work that finishes afterwards is ignored.
     private var generation = 0
+    /// How many looks at the checks have been begun, to tell which is the latest.
+    private var looks = 0
     private var setupWatch: AnyCancellable?
 
     /// `pasteboard` is where the hand-off text is copied. Tests give one of
@@ -447,12 +449,26 @@ final class SessionModel: ObservableObject {
     /// recognition, and de-identification. The screen is the checks' from this
     /// call on, so nothing can begin while they are gathered.
     func diagnose() {
-        let gen = generation
         phase = .working("Checking…")
-        Task {
+        look()
+    }
+
+    /// Looks the Mac over. Only the latest look counts, since what an earlier
+    /// one saw may have been put right while it was still looking: one that
+    /// has been overtaken comes back nil. It is counted here, in the call, so
+    /// that an earlier one coming back from now on is overtaken already.
+    /// Whoever began it, the latest is what a screen that says "Checking…"
+    /// shows.
+    @discardableResult
+    private func look() -> Task<[Check]?, Never> {
+        looks += 1
+        let mine = looks
+        return Task {
             let checks = await checkup.gather()
+            guard mine == looks else { return nil }
             needsAttention = checks.needAttention
-            if gen == generation, phase == .working("Checking…") { phase = .checks(checks) }
+            if phase == .working("Checking…") { phase = .checks(checks) }
+            return checks
         }
     }
 
@@ -465,10 +481,9 @@ final class SessionModel: ObservableObject {
     func setUpIfNeeded() {
         guard !hasLookedOver else { return }
         hasLookedOver = true
+        let first = look()
         Task {
-            let checks = await checkup.gather()
-            needsAttention = checks.needAttention
-            if checks.needSetUp, phase == .idle { phase = .checks(checks) }
+            if let checks = await first.value, checks.needSetUp, phase == .idle { phase = .checks(checks) }
         }
     }
 
@@ -485,7 +500,7 @@ final class SessionModel: ObservableObject {
     private func checkAgain() {
         switch phase {
         case .idle, .checks: diagnose()
-        default: Task { needsAttention = await checkup.gather().needAttention }
+        default: look()
         }
     }
 
