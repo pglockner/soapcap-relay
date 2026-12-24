@@ -103,6 +103,20 @@ import XCTest
         await settle()
     }
 
+    /// How many pixels of `view` have the yellow of a word found.
+    private func yellow(in view: NSView) throws -> Int {
+        let image = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: image)
+        var count = 0
+        for x in 0..<image.pixelsWide {
+            for y in 0..<image.pixelsHigh {
+                guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if color.redComponent > 0.9, color.greenComponent > 0.75, color.blueComponent < 0.7 { count += 1 }
+            }
+        }
+        return count
+    }
+
     func testReturnInTheFieldGoesOnAndNeverRemoves() async throws {
         try await search("Castlebridge")
         XCTAssertEqual(m.removal?.asked?.current, 0)
@@ -210,6 +224,31 @@ import XCTest
         }
     }
 
+    /// Each part of a turn's text says which word it is, and that one is lit.
+    func testTheWordLitIsTheOneMarked() async throws {
+        try await transcript("Client: I am Wonderfully calm.")
+        let pieces = try XCTUnwrap(m.removal).pieces(ofTurn: 0)
+        let body = NSFont.preferredFont(forTextStyle: .body)
+        func width(_ text: String, _ font: NSFont) -> Double { (text as NSString).size(withAttributes: [.font: font]).width }
+        for word in ["am", "Wonderfully"] {
+            let index = try XCTUnwrap(pieces.firstIndex { $0.text == word })
+            let renderer = ImageRenderer(content: TurnText(turn: 0, speaker: .client, pieces: pieces, marks: [index: Mark(id: 0, kind: .hit)])
+                .fixedSize().padding(10).background(.white).environment(\.colorScheme, .light))
+            let image = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+            let lit = (0..<image.pixelsWide).filter { x in
+                (0..<image.pixelsHigh).contains { y in
+                    guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+                    return color.redComponent > 0.9 && color.greenComponent > 0.75 && color.blueComponent < 0.7
+                }
+            }
+            let first = try XCTUnwrap(lit.first, "“\(word)” isn't lit"), last = try XCTUnwrap(lit.last)
+            let before = width("Client: ", .systemFont(ofSize: body.pointSize, weight: .semibold))
+                + width(pieces[..<index].map(\.text).joined(), body)
+            XCTAssertEqual(Double(first) - 10, before, accuracy: 4, word)
+            XCTAssertEqual(Double(last - first), width(word, body), accuracy: 4, word)
+        }
+    }
+
     func testLeavingTheScreenForgetsASearchStillWaiting() async throws {
         type("Castlebridge", into: try await field())
         m.go(to: .handoff)
@@ -222,15 +261,19 @@ import XCTest
 
     /// Centering a turn taller than the window showed its end, wherever in it
     /// the word was.
-    func testAMatchEarlyInATurnTallerThanTheWindowIsBroughtIntoView() async throws {
-        let turn = "Client: Zanzibar was first. " + String(repeating: "And then the week went on much as it had before. ", count: 80)
-        m.removal = Removal(try await Deidentifier(detector: ScriptedDetector()).transcript(turn))
-        await settle()
-        try await search("Zanzibar")
+    func testAMatchAnywhereInATurnTallerThanTheWindowIsBroughtIntoView() async throws {
+        let filler = String(repeating: "And then the week went on much as it had before. ", count: 50)
+        window.appearance = NSAppearance(named: .aqua)
+        try await transcript("Client: Zanzibar was first. \(filler)Timbuktu came halfway. \(filler)Last was Samarkand.")
         func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
-        let scroll = try XCTUnwrap(all(try XCTUnwrap(window.contentView)).compactMap { $0 as? NSScrollView }.first)
-        XCTAssertGreaterThan(try XCTUnwrap(scroll.documentView).frame.height, 2 * scroll.contentView.bounds.height)
-        XCTAssertLessThan(scroll.contentView.bounds.minY, 20, "the first line isn't in view")
+        // Each from where the one before left the view: down, up, down.
+        for word in ["Samarkand", "Zanzibar", "Timbuktu"] {
+            try await search(word)
+            await settle()
+            let scroll = try XCTUnwrap(all(try XCTUnwrap(window.contentView)).compactMap { $0 as? NSScrollView }.first)
+            XCTAssertGreaterThan(try XCTUnwrap(scroll.documentView).frame.height, 2 * scroll.contentView.bounds.height)
+            XCTAssertGreaterThan(try yellow(in: scroll), 100, "“\(word)” isn't in view")
+        }
     }
 
     func testAWordPickedWhileInTheFieldStaysPicked() async throws {
