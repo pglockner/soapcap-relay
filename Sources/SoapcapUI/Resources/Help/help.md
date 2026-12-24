@@ -6,7 +6,7 @@ Soapcap Relay transcribes a telehealth session on this Mac and takes names and o
 
 ## Getting started
 
-The first time, a setup screen asks for two permissions: **Microphone**, for your side, and **System Audio Recording**, for what the Mac plays, which is the other side of the call. It hears sound only, never the screen. It also asks you to download the de-identification model, about 130 MB.
+The first time, a setup screen asks for two permissions: **Microphone**, for your side, and **System Audio Recording**, for what the Mac plays, which is the other side of the call. It hears sound only, never the screen. It also asks you to download the de-identification model, about 130 MB. Make a short trial recording before your first real session, since macOS may first have to download its speech model.
 
 **Check**, in the bar, shows that screen again. It turns into an orange warning sign when something needs attention.
 

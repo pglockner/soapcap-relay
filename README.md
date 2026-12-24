@@ -27,7 +27,8 @@ This is not legal advice. The software is provided as is, with no warranty
 Download [Soapcap-Relay.zip](https://github.com/pglockner/soapcap-relay/releases/latest/download/Soapcap-Relay.zip),
 unzip it, drag **Soapcap Relay** into Applications and open it. It asks for the
 microphone, for system audio (to hear the other side of a call) and to download
-the model.
+the model. Make a short trial recording before your first real session, since
+macOS may first have to download its speech model.
 
 To update, quit, drag the new app into Applications and choose **Replace**.
 **Uninstall Soapcap Relay…**, at the bottom of Settings, removes it.
@@ -77,7 +78,8 @@ swift test
 [`Checks/README.md`](Checks/README.md). `swift run DeidentifyProbe FILE`
 de-identifies a file, and `swift run CaptureProbe 15` prints what it hears.
 Tests that need a model, audio hardware or Apple's speech recognition skip
-where those are missing. The code's module names are still `Soapcap…`.
+where those are missing. Run `swift test` without `SOAPCAP_DEIDENTIFY_MODEL`
+set: two tests fail with it. The code's module names are still `Soapcap…`.
 
 `Assets/relay.icns` and `icon.png` are rendered from `Assets/icon.svg`
 (`icon-small.svg` at 16 and 32 pixels) with headless Chromium, and packed with
