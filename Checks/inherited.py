@@ -79,7 +79,7 @@ def problems():
         elif entry and is_test:
             used.append((bundle, name, state))
     kept = [f"{n} {s}" for b, n, s in used if b in KEPT]
-    note = f"{len(used)} tests listed in {LIST} for Sertari to read" + (f", of them in recording, transcribing or de-identifying: {', '.join(kept)}" if kept else "") if used else ""
+    note = f"{len(used)} tests listed in {LIST}, to be read by hand" + (f", of them in recording, transcribing or de-identifying: {', '.join(kept)}" if kept else "") if used else ""
     return found, note
 
 

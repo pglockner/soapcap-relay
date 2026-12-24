@@ -35,8 +35,8 @@ REQUIREMENTS = {
     "H1": "one window that can be closed and brought back", "H2": "made-up sessions, in a trial build only",
 }
 # What a pass leaves for a person.
-STILL = {"B3": "", "C5": "look at the pictures too", "D6": "Phil tries it for real", "D7": "look at the pictures too",
-         "F3": "Phil reads the text", "G1": "the steps' names only; look at the pictures: ./check.sh --pictures DIR", "G4": "Sertari reads them", "H1": "Phil tries it for real"}
+STILL = {"B3": "", "C5": "look at the pictures too", "D6": "try it by hand too", "D7": "look at the pictures too",
+         "F3": "read the text by hand too", "G1": "the steps' names only; look at the pictures: ./check.sh --pictures DIR", "G4": "read them by hand too", "H1": "try it by hand too"}
 WORKERS = max(4, (os.cpu_count() or 8) - 2)
 SOAPCAP = Path.home() / "Library/Application Support/Soapcap"
 

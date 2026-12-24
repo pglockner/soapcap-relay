@@ -23,10 +23,12 @@ they are at the tag `checks-v5`, and a run says so, and fails, when they
 aren't. When one looks wrong, write down why and leave it. The tests call the
 app by the names they were given (`Removal`, `DeidentifiedTranscript`,
 `HandoffText`, `SessionModel.handoffText`, `Launcher`, `AppDelegate.session`,
-`TestSession` and so on), so those stay; what is behind them is free. Buttons are found by the names they have in the approved mockup. The
-question on quitting is an `NSAlert` run with `runModal()`, which the checks
-answer without showing it. The made-up sessions are files of their own in a
-trial build, and “Names to catch” has that in its file's name.
+`TestSession` and so on), so those stay; what is behind them is free.
+Buttons are found by the names they had in the design's mockup, which isn't in
+this repository. The question on quitting is an `NSAlert` run with
+`runModal()`, which the checks answer without showing it. The made-up sessions
+are files of their own in a trial build, and “Names to catch” has that in its
+file's name.
 
 Nothing here touches the real clipboard, settings, microphone, network or
 Soapcap's folder, and no window is shown: screens are drawn and read in a
@@ -65,7 +67,7 @@ window is counted instead, and the clipboard and settings are stand-ins.
 | D8 | The file is the text; a failed save says so; no second way to save |
 | D9 | Discard, New session and Quit ask, until the text as it stands was handed off or saved. Quit also while recording, paused or transcribing; Cancel leaves everything as it was |
 | E1 | DAP and BIRP are Soapcap's; SOAP is one prompt with four sections |
-| E2 | The SOAP prompt is the approved draft, word for word |
+| E2 | The SOAP prompt is the one saved with the tests, word for word |
 | E3 | Real notes: sections in order, session line, no tokens, the risk, the plan's last sentence. Only with `--notes` |
 | F1 | Network code only in the download; known addresses only; a whole session asks nothing of the network |
 | F2 | File and log code only in the download and `save(to:)`; a whole session leaves nothing on disk or in settings |
@@ -91,7 +93,7 @@ window is counted instead, and the clipboard and settings are stand-ins.
 - **Quitting for real.** The tests are the ones asking the app's delegate, and
   answering its alert. How the alert looks, and which button Return presses,
   they don't see.
-- **G1**, whether the screens look like the mockup.
+- **G1**, whether the screens look like the design's mockup.
 - **D6** with the real ChatGPT and Claude, and **E3** in ChatGPT.
 - **F3 and G4**, whether the texts read well and are true beyond those words.
 - **B3**, whether a reason in `REMOVED_TESTS.md` is a good one.
