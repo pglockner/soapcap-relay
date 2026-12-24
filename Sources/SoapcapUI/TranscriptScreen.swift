@@ -87,7 +87,9 @@ struct TranscriptScreen: View {
     /// Searches for what the field holds, if that is still waiting. True when
     /// this changed what is searched for.
     @discardableResult private func searchNow() -> Bool {
-        guard let text = draft.take(), text != m.removal?.typed else { return false }
+        // The screen goes a moment after the session has left it, and the
+        // pause can end in between.
+        guard m.phase == .transcript, let text = draft.take(), text != m.removal?.typed else { return false }
         apply { $0.type(text) }
         return true
     }

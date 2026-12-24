@@ -178,6 +178,23 @@ import XCTest
         XCTAssertEqual(shown?.intValue, 0, "nor does the box look ticked")
     }
 
+    /// The screen goes a moment after the session has left it, for Hand off or
+    /// for Check, and the pause can end in between.
+    func testASearchStillWaitingIsNotMadeOnceTheTranscriptIsLeft() async throws {
+        for leave in [{ self.m.go(to: .handoff) }, { self.m.diagnose() }] {
+            m.phase = .transcript
+            // A screen that stays, as it does for that moment.
+            window.contentView = NSHostingView(rootView: TranscriptScreen().environmentObject(m).frame(width: 600, height: 500))
+            await settle()
+            type("Castlebridge", into: try await field())
+            leave()
+            await settle()
+            XCTAssertNotEqual(m.phase, .transcript)
+            XCTAssertNil(m.removal?.asked)
+            XCTAssertEqual(m.removal?.typed, "")
+        }
+    }
+
     func testLeavingTheScreenForgetsASearchStillWaiting() async throws {
         type("Castlebridge", into: try await field())
         m.go(to: .handoff)
