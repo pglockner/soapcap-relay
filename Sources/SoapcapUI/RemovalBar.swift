@@ -70,7 +70,8 @@ struct RemovalBar: View {
                 }
             }
             ForEach(asked.offers.prefix(Self.shown)) { offer in
-                Toggle(label(offer, asked), isOn: Binding(get: { offer.isTicked }, set: { on in change { $0.tick(offer.id, on) } }))
+                // Like Remove, only for what this bar names.
+                Toggle(label(offer, asked), isOn: Binding(get: { offer.isTicked }, set: { on in change { if $0.asked == asked { $0.tick(offer.id, on) } } }))
                     .toggleStyle(.checkbox)
             }
             if asked.offers.count > Self.shown {

@@ -72,7 +72,9 @@ import XCTest
 
     /// Types in the search field as a person would, and waits for the search.
     private func search(_ text: String) async throws {
-        type(text, into: try await field())
+        let field = try await field()
+        field.selectAll(nil)
+        type(text, into: field)
         await waitFor("the search") { m.removal?.typed == text }
         await settle()
     }
@@ -84,15 +86,21 @@ import XCTest
                                                         charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)))
     }
 
-    /// The button called `name`, as VoiceOver is given it.
-    private func button(_ name: String) throws -> AnyObject {
+    /// The button or checkbox called `name`, as VoiceOver is given it.
+    private func control(_ name: String, _ role: NSAccessibility.Role = .button) throws -> AnyObject {
         var waiting: [AnyObject] = [try XCTUnwrap(window.contentView)]
         while let element = waiting.popLast() {
             let label: String? = element.accessibilityLabel?() ?? nil, title: String? = element.accessibilityTitle?() ?? nil
-            if ((element.accessibilityRole?() ?? nil) as NSAccessibility.Role?) == .button, label == name || title == name { return element }
+            if ((element.accessibilityRole?() ?? nil) as NSAccessibility.Role?) == role, label == name || title == name { return element }
             waiting += ((element.accessibilityChildren?() ?? nil) ?? []).map { $0 as AnyObject }
         }
-        return try XCTUnwrap(nil as AnyObject?, "no button “\(name)”")
+        return try XCTUnwrap(nil as AnyObject?, "no control “\(name)”")
+    }
+
+    /// Gives the screen a transcript of its own.
+    private func transcript(_ text: String) async throws {
+        m.removal = Removal(try await Deidentifier(detector: ScriptedDetector()).transcript(text))
+        await settle()
     }
 
     func testReturnInTheFieldGoesOnAndNeverRemoves() async throws {
@@ -135,13 +143,13 @@ import XCTest
     /// what the field holds by now.
     func testRemoveWhileASearchIsWaitingTakesNothingOut() async throws {
         try await search("Castlebridge")
-        let remove = try button("Remove all 2")
+        let remove = try control("Remove all 2")
         type(" Analytics", into: try XCTUnwrap(window.firstResponder as? NSTextView))
         _ = remove.accessibilityPerformPress?()
         XCTAssertEqual(m.removal?.removedCount, 0)
         XCTAssertEqual(m.removal?.asked?.phrase, "Castlebridge Analytics", "the bar now names what the field holds")
         await settle()
-        _ = try button("Remove it").accessibilityPerformPress?()
+        _ = try control("Remove it").accessibilityPerformPress?()
         XCTAssertEqual(m.removal?.transcript.text, "Client: [REMOVED_1], then Castlebridge.")
     }
 
@@ -151,6 +159,23 @@ import XCTest
         await settle()
         XCTAssertEqual(m.removal?.typed, "")
         XCTAssertNil(m.removal?.asked)
+    }
+
+    /// The checkbox names the search before the last letters, as Remove does.
+    func testATickWhileASearchIsWaitingTicksNothing() async throws {
+        try await transcript("Client: Castlebridge Analytics, and Castlebridge. Also Castlebridge Ltd.")
+        try await search("Castlebridge Analytics")
+        let name = "Also “Castlebridge” on its own (2)"
+        let box = try control(name, .checkBox)
+        let field = try XCTUnwrap(window.firstResponder as? NSTextView)
+        field.selectAll(nil)
+        type("Castlebridge Ltd", into: field)
+        _ = box.accessibilityPerformPress?()
+        await settle()
+        XCTAssertEqual(m.removal?.asked?.phrase, "Castlebridge Ltd")
+        XCTAssertEqual(m.removal?.asked?.offers.map(\.isTicked), [false])
+        let shown = (try control(name, .checkBox) as? NSObject)?.value(forKey: "accessibilityValue") as? NSNumber
+        XCTAssertEqual(shown?.intValue, 0, "nor does the box look ticked")
     }
 
     func testLeavingTheScreenForgetsASearchStillWaiting() async throws {
