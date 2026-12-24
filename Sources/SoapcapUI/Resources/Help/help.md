@@ -31,7 +31,7 @@ If the model is missing, damaged or fails, the transcript stays on screen and th
 
 Choose **Hand off**, then SOAP, DAP or BIRP, or **No prompt** for the transcript alone. The screen shows the exact text that will go.
 
-- **Copy and open ChatGPT** or **Claude** copies the text and opens the app, or the website. Paste with Cmd-V. **Copy only** just copies.
+- **Copy and open ChatGPT** or **Claude** copies the text and opens the app, or the website. Paste with Cmd-V. Start a new chat for every note, so that nothing from another client's session gets into it. **Copy only** just copies.
 - **Save as text…** writes the same text to a file you choose.
 - **Clear clipboard** takes the copied text off the clipboard. Removing or undoing a word, a new session and quitting do that too, if it is still there.
 
