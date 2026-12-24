@@ -12,7 +12,7 @@ struct RemovalBar: View {
     let removal: Removal
     /// Whether the cursor is in the search field, where Return doesn't remove.
     let searching: Bool
-    let change: ((inout Removal) -> Void) -> Void
+    let change: (@escaping (inout Removal) -> Void) -> Void
     /// Goes to the next place found, or the one before.
     let step: (Int) -> Void
 
