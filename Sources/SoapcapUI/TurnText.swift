@@ -38,6 +38,9 @@ struct TurnText: View, Equatable {
             .textRenderer(Highlighter(marks: marks))
             // Words that can be clicked look like words, not like links.
             .tint(.primary)
+            // SwiftUI wraps the words as wide as the text and the renderer's
+            // side padding together, past the margin: give that much back.
+            .padding(.trailing, Highlighter.side * 2)
     }
 
     /// What to scroll to the turn by, so that the piece numbered `piece` is in
@@ -102,7 +105,10 @@ private struct Highlighter: TextRenderer {
     /// By piece.
     let marks: [Int: Mark]
 
-    var displayPadding: EdgeInsets { EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4) }
+    /// Room to draw past the words, for the box and outline around one.
+    static let side: CGFloat = 4
+
+    var displayPadding: EdgeInsets { EdgeInsets(top: Self.side, leading: Self.side, bottom: Self.side, trailing: Self.side) }
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         for line in layout {
