@@ -33,7 +33,9 @@ struct TurnText: View, Equatable {
     var marks: [Int: Mark] = [:]
 
     var body: some View {
-        text.textRenderer(Highlighter())
+        Words(turn: turn, speaker: speaker, pieces: pieces)
+            .equatable()
+            .textRenderer(Highlighter(marks: marks))
             // Words that can be clicked look like words, not like links.
             .tint(.primary)
     }
@@ -45,41 +47,50 @@ struct TurnText: View, Equatable {
         let parts = link.absoluteString.split(separator: ":").last?.split(separator: ".").compactMap { Int($0) } ?? []
         return link.scheme == "relay-word" && parts.count == 2 ? Removal.Place(turn: parts[0], piece: parts[1]) : nil
     }
+}
 
-    /// The turn as one text, cut only where the lighting up changes.
-    private var text: Text {
-        var done = Text(verbatim: ""), run = AttributedString(), mark: Mark?
-        func finish() {
-            let text = Text(run)
-            done = Text("\(done)\(mark.map { text.customAttribute(Lit(mark: $0)) } ?? text)")
-            run = AttributedString()
-        }
+/// A turn as one text, with nothing in it of what is lit up: lighting a word
+/// or putting it out then only draws the turn again. Laying a long session
+/// out again for that holds the next letter typed back.
+private struct Words: View, Equatable {
+    let turn: Int
+    let speaker: SpeakerRole?
+    let pieces: [Removal.Piece]
+
+    var body: some View {
+        var parts: [Text] = []
         if let speaker {
             var label = AttributedString("\(speaker.rawValue): ")
             label.font = .body.weight(.semibold)
-            run = label
+            parts.append(Text(label))
         }
         for (i, piece) in pieces.enumerated() {
-            if marks[i] != mark {
-                finish()
-                mark = marks[i]
-            }
             var part = AttributedString(piece.text)
-            if piece.kind == .word { part.link = Self.link(Removal.Place(turn: turn, piece: i)) }
+            if piece.kind == .word { part.link = TurnText.link(Removal.Place(turn: turn, piece: i)) }
             if piece.kind == .token { part.foregroundColor = .secondary }
-            run += part
+            parts.append(Text(part).customAttribute(PieceNumber(number: i)))
         }
-        finish()
-        return done
+        return Self.joined(parts[...])
+    }
+
+    /// Joined by halves, so that a long turn doesn't nest hundreds deep.
+    private static func joined(_ parts: ArraySlice<Text>) -> Text {
+        guard parts.count > 1 else { return parts.first ?? Text(verbatim: "") }
+        let middle = parts.startIndex + parts.count / 2
+        return Text("\(joined(parts[..<middle]))\(joined(parts[middle...]))")
     }
 }
 
-private struct Lit: TextAttribute, Hashable {
-    let mark: Mark
+/// Which of the turn's pieces a part of its text is.
+private struct PieceNumber: TextAttribute {
+    let number: Int
 }
 
 /// Draws what is lit up behind its words.
 private struct Highlighter: TextRenderer {
+    /// By piece.
+    let marks: [Int: Mark]
+
     var displayPadding: EdgeInsets { EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4) }
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
@@ -87,7 +98,7 @@ private struct Highlighter: TextRenderer {
             // One box for the words of a mark that share a line.
             var boxes: [Int: (mark: Mark, rect: CGRect)] = [:]
             for run in line {
-                guard let mark = run[Lit.self]?.mark else { continue }
+                guard let mark = mark(of: run) else { continue }
                 let rect = run.typographicBounds.rect
                 boxes[mark.id] = (mark, boxes[mark.id]?.rect.union(rect) ?? rect)
             }
@@ -95,12 +106,16 @@ private struct Highlighter: TextRenderer {
             for run in line {
                 var copy = context
                 // White on the blue of what is picked, in either appearance.
-                if run[Lit.self]?.mark.kind == .picked {
+                if mark(of: run)?.kind == .picked {
                     copy.addFilter(.brightness(1))
                 }
                 copy.draw(run)
             }
         }
+    }
+
+    private func mark(of run: Text.Layout.Run) -> Mark? {
+        run[PieceNumber.self].flatMap { marks[$0.number] }
     }
 
     private func draw(_ mark: Mark, in rect: CGRect, _ context: inout GraphicsContext) {
