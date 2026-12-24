@@ -16,7 +16,7 @@ import source
 import surface
 from swift_text import ROOT
 
-TAG = "checks-v6"
+TAG = "checks-v7"
 GUARDED = ("check.sh", "Checks", "Tests/RelayTests")
 REQUIREMENTS = {
     "A1": "its own name, ID, settings and folder", "A2": "Soapcap's own things are left alone", "A3": "never called plain Soapcap",
@@ -28,7 +28,7 @@ REQUIREMENTS = {
     "D1": "shown, copied and saved are one text", "D2": "instructions, session line, transcript", "D3": "a silent side is said",
     "D4": "the copy is private", "D5": "the clipboard is cleared", "D6": "the service is opened", "D7": "the BAA question",
     "D8": "save as text", "D9": "leaving asks first",
-    "E1": "the three prompts", "E2": "the Objective's rules", "E3": "complete notes from real sessions",
+    "E1": "Soapcap's prompts, but for two rules", "E2": "the Objective's rules", "E3": "complete notes from real sessions",
     "F1": "nothing is sent", "F2": "nothing is written", "F3": "the wording is true",
     "G1": "the screens match the mockup", "G2": "names for VoiceOver", "G3": "an hour-long session is quick", "G4": "help and README describe Relay",
     "G5": "one version, and a beta below 1.0",

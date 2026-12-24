@@ -8,6 +8,9 @@ Rules:
 - Use only what the transcript states: its symptoms, history,
   medications and details, with counts and frequencies in its own terms
   ("a couple of times", "three or four days").
+- About medication, write only what was said. No dose, how often it is
+  taken, or decision to continue, stop or change it unless someone in the
+  transcript says so.
 - This transcript is text-only: it captures words, not tone of voice,
   facial expression, or body language. You were NOT there and cannot see
   or hear anything beyond this text. A client SAYING they feel anxious,
@@ -93,11 +96,11 @@ Rules:
   rather than assuming a name; for other categories, describe the kind
   of detail in the same generic terms you'd use if it were never
   mentioned at all ("a phone number was provided"). Never reprint a
-  bracketed token itself in your output, and a bracketed token never
-  counts as the kind of name or pronoun that lets you drop the "the
-  client"/"the therapist" framing above. Two different tokens in the
-  same category ([FIRST_NAME_1] vs. [FIRST_NAME_2]) are two different
-  people — never conflate them.
+  token itself, not even after a title: "Dr. [LAST_NAME_1]" becomes "the
+  prescriber". A bracketed token never counts as the kind of name or
+  pronoun that lets you drop the "the client"/"the therapist" framing
+  above. Two different tokens in the same category ([FIRST_NAME_1] vs.
+  [FIRST_NAME_2]) are two different people — never conflate them.
 - Never reprint, quote at length, or summarize-by-repeating the
   transcript itself — the clinician already has it. Your entire output is
   the three sections below and nothing else.

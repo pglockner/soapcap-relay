@@ -9,6 +9,9 @@ Rules:
 - Use only what the transcript states: its symptoms, history,
   medications and details, with counts and frequencies in its own terms
   ("a couple of times", "three or four days").
+- About medication, write only what was said. No dose, how often it is
+  taken, or decision to continue, stop or change it unless someone in the
+  transcript says so.
 - If SUBJECTIVE or ASSESSMENT has no relevant content in the transcript,
   write "Not addressed in this session" for that section instead of
   guessing or padding it out. PLAN always states the plan of care: first

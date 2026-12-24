@@ -7,6 +7,7 @@ import json
 import re
 import subprocess
 from functools import lru_cache
+from itertools import zip_longest
 from pathlib import Path
 
 from swift_text import ROOT, app_folders, split, swift, where
@@ -192,6 +193,48 @@ def d_quit_knows_the_session():
     return found + in_code(r"(?<![\w.])_?exit\(|\bquick_exit\(|\bforceTerminate\(|\b(enable|disable)SuddenTermination\(", message="ends the app without asking")
 
 
+# E. The prompts
+
+# The two rules DAP and BIRP have otherwise than Soapcap: its words, and what stands there now.
+MEDICATION = ("""  ("a couple of times", "three or four days").
+""", """  ("a couple of times", "three or four days").
+- About medication, write only what was said. No dose, how often it is
+  taken, or decision to continue, stop or change it unless someone in the
+  transcript says so.
+""")
+TOKENS = ("""Never reprint a
+  bracketed token itself in your output, and a bracketed token never
+  counts as the kind of name or pronoun that lets you drop the "the
+  client"/"the therapist" framing above. Two different tokens in the
+  same category ([FIRST_NAME_1] vs. [FIRST_NAME_2]) are two different
+  people — never conflate them.
+""", """Never reprint a
+  token itself, not even after a title: "Dr. [LAST_NAME_1]" becomes "the
+  prescriber". A bracketed token never counts as the kind of name or
+  pronoun that lets you drop the "the client"/"the therapist" framing
+  above. Two different tokens in the same category ([FIRST_NAME_1] vs.
+  [FIRST_NAME_2]) are two different people — never conflate them.
+""")
+
+
+def e1_soapcaps_but_for_two_rules():
+    """The saved prompts against Soapcap's own. That the app hands off the
+    saved ones is among the tests in Swift."""
+    found = []
+    for name in ("dap", "birp"):
+        expected = git("show", f"{BASE}:Sources/SoapcapNote/Resources/prompts/{name}.md")
+        for rule, (theirs, ours) in (("medication", MEDICATION), ("token", TOKENS)):
+            if expected.count(theirs) != 1:
+                found.append(f"{name}: no place for the {rule} rule in Soapcap's prompt at {BASE}")
+            expected = expected.replace(theirs, ours)
+        saved = read(f"Tests/RelayTests/Fixtures/prompts/{name}.md")
+        if saved != expected:
+            pairs = zip_longest(saved.split("\n"), expected.split("\n"), fillvalue="(ended)")
+            number, (a, b) = next((n, p) for n, p in enumerate(pairs, 1) if p[0] != p[1])
+            found.append(f"{name}.md:{number}: differs from Soapcap's in more than the two rules: “{a}”, not “{b}”")
+    return found
+
+
 # F. Privacy
 
 def f1_nothing_is_sent():
@@ -335,6 +378,7 @@ CHECKS = {
     "B1": [b1_no_note_engine], "B2": [b2_script_adds_no_helper, b2_starts_no_program],
     "C1": [c1_only_deidentified, c1_report_knows_no_session], "C3": [c3_raw_text_cannot_be_selected], "C5": [c5_the_view_takes_clicks],
     "D5": [d_quit_knows_the_session], "D8": [d8_one_way_to_save], "D9": [d_quit_knows_the_session],
+    "E1": [e1_soapcaps_but_for_two_rules],
     "F1": [f1_nothing_is_sent], "F2": [f2_nothing_is_written], "F3": [f3_true_wording],
     "G4": [g4_leftovers, g4_credits_match], "G5": [g5_version],
     "H1": [h1_the_clock_leads_back], "H2": [h2_no_other_way_in],

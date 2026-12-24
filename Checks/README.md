@@ -19,7 +19,7 @@ the one `SOAPCAP_DEIDENTIFY_MODEL` names, and say SKIP when there is none.
 `--notes` stops unless `RELAY_NOTES_MODEL` names the model to write with.
 
 **The checks are fixed.** `check.sh`, `Checks/` and `Tests/RelayTests/` are as
-they are at the tag `checks-v6`, and a run says so, and fails, when they
+they are at the tag `checks-v7`, and a run says so, and fails, when they
 aren't. When one looks wrong, write down why and leave it. The tests call the
 app by the names they were given (`Removal`, `DeidentifiedTranscript`,
 `HandoffText`, `SessionModel.handoffText`, `Launcher`, `AppDelegate.session`,
@@ -51,7 +51,7 @@ window is counted instead, and the clipboard and settings are stand-ins.
 | C2 | A session is de-identified whatever the settings say; no switch for it |
 | C3 | A model that is missing, damaged or failing: the transcript stays, it says why, the fix works, and nothing gets out |
 | C4 | Setup asks for the model; Start warns without it; a permission answered after Start leaves the recording on the screen and running |
-| C5 | Finding and removing words, from a table of cases and over the hour-long session; removed words are gone from the screen, the copy and the file; words joined to the one asked for ("Smith-Jones"), a phrase's names, and the same letters written another way ("Mc Donald") are offered, the last also with names thrown together at random; a phrase in small letters offers its own words where nothing else is found; the bar shows four offers and how many more |
+| C5 | Finding and removing words, from a table of cases and over the hour-long session; whole words are found from one letter on, and words that only contain what is typed are offered from three; removed words are gone from the screen, the copy and the file; words joined to the one asked for ("Smith-Jones"), a phrase's names, and the same letters written another way ("Mc Donald") are offered, the last also with names thrown together at random; a phrase in small letters offers its own words where nothing else is found; the bar shows four offers and how many more |
 | C6 | Labels are roles from a list, whatever is stored; nowhere to type one |
 | C7 | Role words stay, other occupations go, also with the real model |
 | C8 | A long transcript without names found says so |
@@ -66,7 +66,7 @@ window is counted instead, and the clipboard and settings are stand-ins.
 | D7 | Asked once for each service, remembered; the reminder stays |
 | D8 | The file is the text; a failed save says so; no second way to save |
 | D9 | Discard, New session and Quit ask, until the text as it stands was handed off or saved. Quit also while recording, paused or transcribing; Cancel leaves everything as it was |
-| E1 | DAP and BIRP are Soapcap's; SOAP is one prompt with four sections |
+| E1 | DAP and BIRP are Soapcap's but for two rules: a token is never reprinted, not even after a title, and medication is written about only as it was said. Any other difference fails. SOAP is one prompt with four sections |
 | E2 | The SOAP prompt is the one saved with the tests, word for word |
 | E3 | Real notes: sections in order, session line, no tokens, the risk, the plan's last sentence. Only with `--notes` |
 | F1 | Network code only in the download; known addresses only; a whole session asks nothing of the network |

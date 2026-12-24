@@ -615,6 +615,26 @@ final class RemovalTests: XCTestCase {
         XCTAssertEqual(words(r), ["[REMOVED_1] is far. The newcastle train, [REMOVED_1]'s own.", "No castles"])
     }
 
+    /// Half the words have any two letters in them; a client can still be called Jo.
+    func testC5_oneOrTwoLettersFindOnlyWholeWords() async throws {
+        let cases: [(String, String, Int, Set<String>)] = [
+            ("jo", "Joanna met Major.", 0, []),
+            ("joa", "Joanna met Major.", 0, ["joanna 1"]),
+            ("ajo", "Joanna met Major.", 0, ["major 1"]),
+            ("jo", "Joanna met Jo. Major did too.", 1, []),
+            ("j", "Joanna met Major.", 0, []),
+            ("j", "Joanna met J. Major did too.", 1, []),
+        ]
+        for (typed, line, found, expected) in cases {
+            var r = try await removal([line])
+            r.type(typed)
+            let what = "“\(typed)” in “\(line)”"
+            XCTAssertEqual(r.asked?.found, found, what)
+            XCTAssertEqual(Set(offered(r)), expected, what)
+            XCTAssertEqual(r.asked?.places.count, found + expected.count, "\(what): what isn't offered isn't lit up")
+        }
+    }
+
     func testC5_whatIsNotThereSaysSoAndNothingTypedAsksNothing() async throws {
         var r = try await removal(["Sam came."])
         r.type("zebra")
@@ -647,7 +667,9 @@ final class RemovalTests: XCTestCase {
         r.pressReturn(inSearchField: true)
         XCTAssertEqual(r.asked?.current, 0, "Return in the search field goes to the next one")
         XCTAssertEqual(words(r), ["Sam and Sam", "nobody", "Sam"], "and never removes")
-        r.type("Sa")
+        r.step(by: 1)
+        r.type("Sam's")
+        XCTAssertEqual(r.asked?.places.count, 3)
         XCTAssertEqual(r.asked?.current, 0, "another search starts at its first")
     }
 

@@ -32,11 +32,12 @@ final class HandoffTextTests: XCTestCase {
         }
     }
 
-    func testE1_dapAndBirpKeepSoapcapsInstructions() async throws {
+    /// That the saved ones are Soapcap's but for two rules is seen in Checks/source.py.
+    func testE1_dapAndBirpAreTheSavedPrompts() async throws {
         for format in [NoteFormat.dap, .birp] {
             let instructions = try fixture("prompts/\(format.rawValue).md").trimmingCharacters(in: .newlines)
             let text = try await text(format)
-            XCTAssertTrue(text.hasPrefix(instructions + "\n"), "\(format.rawValue) doesn't begin with Soapcap's instructions, unchanged")
+            XCTAssertTrue(text.hasPrefix(instructions + "\n"), "\(format.rawValue) doesn't begin with the saved prompt, unchanged")
         }
     }
 
