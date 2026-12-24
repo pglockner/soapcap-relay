@@ -74,7 +74,7 @@ window is counted instead, and the clipboard and settings are stand-ins.
 | G2 | Every control in every state has a name |
 | G3 | The hour-long session opens, scrolls and is searched without a stall; its text is ready within a second |
 | G4 | No leftovers of Soapcap or British spellings; README and help mention Relay and are no longer than Soapcap's |
-| G5 | Version 0.1.0 in the file and the app, and called a beta |
+| G5 | `VERSION` is X.Y.Z, whichever it is, and the built app says the same; below 1.0 the app and the README call it a beta |
 | H1 | In the running app: the Window menu has “Soapcap Relay” with Command-0, no menu has a new window, Command-W is there; closed on four screens, the window comes back by the menu, the Dock icon and the clock's menu, with the same session, screen and clipboard; Quit asks with it closed. A recording goes on without it |
 | H2 | A plain build, and one with `RELAY_TEST_SESSIONS=0`, holds no made-up session; a trial build holds all nine, and “Names to catch” has what it is for. In the running app the Test menu lists them by name and length, only from the Ready screen, and one chosen is de-identified by the real model; without them there is no such menu. `notarize.sh` refuses a trial build and sends a plain one. Nothing opens a file of the user's own |
 

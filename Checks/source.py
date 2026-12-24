@@ -278,8 +278,6 @@ def g4_leftovers():
             found.append(f"{path}: doesn't mention handing off")
         if len(text.split()) > len(before.split()):
             found.append(f"{path}: {len(text.split())} words, longer than Soapcap's {len(before.split())}; it should be brief")
-    if not re.search(r"\bbeta\b", read("README.md"), re.I):
-        found.append("README.md: doesn't say it is a beta")
     for path in ("Beta.swift", "ProblemReport.swift"):
         said = " ".join(t for p, _, strings in app_source() if p.name == path for _, t in strings)
         if "Relay" not in said and "Bundle" not in said:
@@ -302,10 +300,16 @@ def g4_credits_match():
 
 
 def g5_version():
+    """Any version will do, so that later ones can be released. That the built
+    app carries the same one is seen in bundle.py; that it calls itself a beta
+    only below 1.0 is among Soapcap's tests (B3)."""
     version = read("VERSION").strip()
-    found = [] if version == "0.1.0" else [f"VERSION is {version}, not 0.1.0"]
-    if not in_strings(r"\bbeta\b", re.I):
-        found.append("the app never says it is a beta")
+    found = [] if re.fullmatch(r"(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}", version) else [f"VERSION is “{version}”, not X.Y.Z"]
+    if version.startswith("0."):
+        if not in_strings(r"\bbeta\b", re.I):
+            found.append(f"the app never says that {version} is a beta")
+        if not re.search(r"\bbeta\b", read("README.md"), re.I):
+            found.append(f"README.md: doesn't say that {version} is a beta")
     return found
 
 

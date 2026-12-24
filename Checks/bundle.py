@@ -231,8 +231,8 @@ def problems():
     signed = subprocess.run(["codesign", "-d", "-v", str(app)], capture_output=True, text=True).stderr
     if "Identifier=com.jukenzie.soapcap-relay\n" not in signed:
         found["A1"].append("the app is signed under another ID, and macOS keeps permissions by it")
-    if info.get("CFBundleShortVersionString") != "0.1.0" or read("VERSION").strip() != "0.1.0":
-        found["G5"].append(f"the app says it is {info.get('CFBundleShortVersionString')}, not 0.1.0")
+    if info.get("CFBundleShortVersionString") != (version := read("VERSION").strip()):
+        found["G5"].append(f"the app says it is {info.get('CFBundleShortVersionString')}, and VERSION {version}")
     if not TRIAL.is_dir():
         found["H2"].append("RELAY_TEST_SESSIONS=1 ./build.sh makes no app")
     else:

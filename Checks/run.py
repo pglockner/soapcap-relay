@@ -31,7 +31,7 @@ REQUIREMENTS = {
     "E1": "the three prompts", "E2": "the Objective's rules", "E3": "complete notes from real sessions",
     "F1": "nothing is sent", "F2": "nothing is written", "F3": "the wording is true",
     "G1": "the screens match the mockup", "G2": "names for VoiceOver", "G3": "an hour-long session is quick", "G4": "help and README describe Relay",
-    "G5": "version 0.1.0, a beta",
+    "G5": "one version, and a beta below 1.0",
     "H1": "one window that can be closed and brought back", "H2": "made-up sessions, in a trial build only",
 }
 # What a pass leaves for a person.
