@@ -225,8 +225,9 @@ public struct Removal: Equatable, Sendable {
         if own.count > 1 && main.isEmpty && more.isEmpty {
             for word in own where word.letters.count > 1 { more += writings(of: word.letters, besides: &taken) }
         }
-        // Nothing is the word typed, but some words may have it in them.
-        if picked == nil && own.count == 1 && main.isEmpty && phrase.count > 1 {
+        // Nothing is the word typed, but some words may have it in them. Not
+        // for one or two letters, which half the words have.
+        if picked == nil && own.count == 1 && main.isEmpty && phrase.count > 2 {
             for (turn, pieces) in turns.enumerated() {
                 for (i, piece) in pieces.enumerated() where piece.letters.contains(phrase) && !taken.contains(Place(turn: turn, piece: i)) {
                     more.append((Run(turn: turn, pieces: i...i), false))

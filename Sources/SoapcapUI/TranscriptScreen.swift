@@ -12,13 +12,22 @@ struct TranscriptScreen: View {
     /// Set while the arrows go through the places found, which outlines the
     /// one they have got to.
     @State private var stepping = false
+    /// What is typed in the search field and still to be searched for. The
+    /// screen doesn't read it as it draws, so a letter doesn't redraw it.
+    @State private var draft = SearchDraft()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Transcript").font(.headline)
                 Spacer()
-                if m.removal != nil { searchField }
+                if let removal = m.removal {
+                    SearchField(typed: removal.typed, draft: draft, search: { searchNow() })
+                        .focused($searching)
+                        .onSubmit(submit)
+                        // With nothing searched for yet there is no Cancel to take Escape.
+                        .onExitCommand { change { $0.cancel() } }
+                }
             }
             .frame(minHeight: 24)
             if let blocked = m.blocked {
@@ -44,24 +53,15 @@ struct TranscriptScreen: View {
             }
         }
         .background { shortcuts }
-    }
-
-    private var searchField: some View {
-        TextField("Find a name or word (⌘F)", text: Binding(
-            get: { m.removal?.typed ?? "" },
-            // A field that writes back what it holds has changed nothing.
-            set: { text in if text != m.removal?.typed { change { $0.type(text) } } }))
-            .textFieldStyle(.roundedBorder)
-            // An unusual name is looked for as typed, not as macOS would have it.
-            .autocorrectionDisabled()
-            .frame(width: 210)
-            .focused($searching)
-            .onSubmit(submit)
+        // Leaving the screen ends the search, also one still to be made.
+        .onDisappear { _ = draft.take() }
     }
 
     /// Return in the search field goes on to the next place, and with Shift back.
     private func submit() {
         if NSEvent.modifierFlags.contains(.shift) { return step(-1) }
+        // A search not made yet is made, and stays at its first place.
+        if searchNow() { return }
         change { $0.pressReturn(inSearchField: true) }
         stepping = true
     }
@@ -84,7 +84,21 @@ struct TranscriptScreen: View {
         change { $0.click(place, shift: shift) }
     }
 
+    /// Searches for what the field holds, if that is still waiting. True when
+    /// this changed what is searched for.
+    @discardableResult private func searchNow() -> Bool {
+        guard let text = draft.take(), text != m.removal?.typed else { return false }
+        apply { $0.type(text) }
+        return true
+    }
+
+    /// Does `work` on what the field holds now, never on an older search.
     private func change(_ work: (inout Removal) -> Void) {
+        searchNow()
+        apply(work)
+    }
+
+    private func apply(_ work: (inout Removal) -> Void) {
         guard var removal = m.removal else { return }
         stepping = false
         work(&removal)
@@ -92,6 +106,7 @@ struct TranscriptScreen: View {
     }
 
     private func step(_ places: Int) {
+        if searchNow() { return }
         change { $0.step(by: places) }
         stepping = true
     }

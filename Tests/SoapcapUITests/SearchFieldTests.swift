@@ -14,8 +14,23 @@ import XCTest
 
     override func tearDown() async throws { pasteboard.releaseGlobally() }
 
+    /// The screen while the session is at its transcript, as the window has it.
+    private struct Window: View {
+        @EnvironmentObject var m: SessionModel
+        var body: some View {
+            if m.phase == .transcript { TranscriptScreen() } else { Color.clear }
+        }
+    }
+
     override func setUp() async throws {
-        _ = NSApplication.shared.setActivationPolicy(.prohibited)
+        let app = NSApplication.shared
+        _ = app.setActivationPolicy(.prohibited)
+        // SwiftUI names its buttons only while something like VoiceOver is there.
+        typealias Setter = @convention(c) (AnyObject, Selector, Any, String) -> Void
+        let selector = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+        if let method = app.method(for: selector) {
+            unsafeBitCast(method, to: Setter.self)(app, selector, NSNumber(value: true), "AXEnhancedUserInterface")
+        }
         let setup = ModelSetup(download: { _ in }, verify: {}, presence: { .complete }, defaults: MemoryDefaults(), delete: {})
         m = SessionModel(pasteboard: pasteboard, makeCapture: { FakeCapture() }, settings: SessionSettings(defaults: MemoryDefaults()),
                          deidentifying: FakeDeidentifier(), setup: setup, checks: { [] })
@@ -25,7 +40,7 @@ import XCTest
         await waitFor("de-identifying") { m.removal != nil }
         window = NSWindow(contentRect: NSRect(x: -30000, y: -30000, width: 600, height: 500), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: TranscriptScreen().environmentObject(m))
+        window.contentView = NSHostingView(rootView: Window().environmentObject(m).frame(width: 600, height: 500))
         await settle()
     }
 
@@ -44,13 +59,40 @@ import XCTest
         return taken
     }
 
-    /// Puts the cursor in the search field and types, as a person would.
-    private func search(_ text: String) async throws {
+    /// Puts the cursor in the search field.
+    private func field() async throws -> NSTextView {
         _ = try await key("f", 3, .command)
-        let field = try XCTUnwrap(window.firstResponder as? NSTextView, "⌘F didn't reach the search field")
+        return try XCTUnwrap(window.firstResponder as? NSTextView, "⌘F didn't reach the search field")
+    }
+
+    /// Types, and leaves the search still waiting.
+    private func type(_ text: String, into field: NSTextView) {
         field.insertText(text, replacementRange: field.selectedRange())
+    }
+
+    /// Types in the search field as a person would, and waits for the search.
+    private func search(_ text: String) async throws {
+        type(text, into: try await field())
+        await waitFor("the search") { m.removal?.typed == text }
         await settle()
-        XCTAssertEqual(m.removal?.typed, text)
+    }
+
+    /// A key the field gets at once, without the wait that lets a search be made.
+    private func press(_ characters: String, _ code: UInt16) throws {
+        window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                        windowNumber: window.windowNumber, context: nil, characters: characters,
+                                                        charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)))
+    }
+
+    /// The button called `name`, as VoiceOver is given it.
+    private func button(_ name: String) throws -> AnyObject {
+        var waiting: [AnyObject] = [try XCTUnwrap(window.contentView)]
+        while let element = waiting.popLast() {
+            let label: String? = element.accessibilityLabel?() ?? nil, title: String? = element.accessibilityTitle?() ?? nil
+            if ((element.accessibilityRole?() ?? nil) as NSAccessibility.Role?) == .button, label == name || title == name { return element }
+            waiting += ((element.accessibilityChildren?() ?? nil) ?? []).map { $0 as AnyObject }
+        }
+        return try XCTUnwrap(nil as AnyObject?, "no button “\(name)”")
     }
 
     func testReturnInTheFieldGoesOnAndNeverRemoves() async throws {
@@ -64,6 +106,59 @@ import XCTest
     func testEscapeInTheFieldCancels() async throws {
         try await search("Castlebridge")
         _ = try await key("\u{1b}", 53)
+        XCTAssertNil(m.removal?.asked)
+        XCTAssertEqual(m.removal?.typed, "")
+    }
+
+    func testTheSearchWaitsForAPauseAndTakesTheLatestText() async throws {
+        let field = try await field()
+        var searched: [String] = []
+        let watch = m.$removal.sink { searched.append($0?.typed ?? "") }
+        for letter in ["C", "a", "s"] {
+            type(letter, into: field)
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        await waitFor("the search") { m.removal?.typed == "Cas" }
+        XCTAssertEqual(searched, ["", "Cas"])
+        watch.cancel()
+    }
+
+    func testReturnWhileASearchIsWaitingMakesItAndGoesNoFurther() async throws {
+        type("Castlebridge", into: try await field())
+        try press("\r", 36)
+        XCTAssertEqual(m.removal?.typed, "Castlebridge")
+        XCTAssertEqual(m.removal?.asked?.current, 0, "no place is passed by unseen")
+        XCTAssertEqual(m.removal?.removedCount, 0)
+    }
+
+    /// The button names the search before the last letters: it must not remove
+    /// what the field holds by now.
+    func testRemoveWhileASearchIsWaitingTakesNothingOut() async throws {
+        try await search("Castlebridge")
+        let remove = try button("Remove all 2")
+        type(" Analytics", into: try XCTUnwrap(window.firstResponder as? NSTextView))
+        _ = remove.accessibilityPerformPress?()
+        XCTAssertEqual(m.removal?.removedCount, 0)
+        XCTAssertEqual(m.removal?.asked?.phrase, "Castlebridge Analytics", "the bar now names what the field holds")
+        await settle()
+        _ = try button("Remove it").accessibilityPerformPress?()
+        XCTAssertEqual(m.removal?.transcript.text, "Client: [REMOVED_1], then Castlebridge.")
+    }
+
+    func testEscapeBeforeTheSearchIsMadeForgetsIt() async throws {
+        type("Castle", into: try await field())
+        try press("\u{1b}", 53)
+        await settle()
+        XCTAssertEqual(m.removal?.typed, "")
+        XCTAssertNil(m.removal?.asked)
+    }
+
+    func testLeavingTheScreenForgetsASearchStillWaiting() async throws {
+        type("Castlebridge", into: try await field())
+        m.go(to: .handoff)
+        await settle()
+        await settle()
+        XCTAssertEqual(m.phase, .handoff)
         XCTAssertNil(m.removal?.asked)
         XCTAssertEqual(m.removal?.typed, "")
     }

@@ -61,7 +61,8 @@ struct RemovalBar: View {
                 }
                 Button("Cancel") { change { $0.cancel() } }.keyboardShortcut(.cancelAction)
                 if asked.found > 0 || !asked.offers.isEmpty {
-                    Button(asked.hits.count < 2 ? "Remove it" : "Remove all \(asked.hits.count)") { change { $0.remove() } }
+                    // Only what this bar names: a search made on the way here changes it.
+                    Button(asked.hits.count < 2 ? "Remove it" : "Remove all \(asked.hits.count)") { change { if $0.asked == asked { $0.remove() } } }
                         .buttonStyle(.borderedProminent)
                         // Return removes what was picked, not what is being typed.
                         .keyboardShortcut(removal.picked != nil && !searching ? .defaultAction : nil)

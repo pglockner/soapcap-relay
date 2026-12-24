@@ -29,4 +29,20 @@ final class RemovalOfferTests: XCTestCase {
         XCTAssertEqual(removal.asked?.offers.map(\.word), ["pat", "smith"])
         XCTAssertEqual(removal.asked?.hits, [])
     }
+
+    /// Half the words have any two letters in them, and lighting them all up is
+    /// slow. A client can still be called Jo or Al.
+    func testOneOrTwoLettersFindOnlyWholeWords() async throws {
+        let transcript = try await Deidentifier(detector: FindsNothing()).transcript("Client: Jo and Al met Joanna. Also Major.")
+        var removal = Removal(transcript)
+        for name in ["Jo", "Al"] {
+            removal.type(name)
+            XCTAssertEqual(removal.asked?.found, 1, name)
+            XCTAssertEqual(removal.asked?.offers, [], name)
+        }
+        removal.type("an")
+        XCTAssertEqual(removal.asked?.places, [], "two letters inside words offer nothing")
+        removal.type("ajo")
+        XCTAssertEqual(removal.asked?.offers.map(\.word), ["Major"], "three do")
+    }
 }
