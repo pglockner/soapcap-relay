@@ -45,4 +45,16 @@ final class RemovalOfferTests: XCTestCase {
         removal.type("ajo")
         XCTAssertEqual(removal.asked?.offers.map(\.word), ["Major"], "three do")
     }
+
+    func testASearchStartsAtTheFirstPlaceFoundNotAtAnOfferBeforeIt() async throws {
+        let transcript = try await Deidentifier(detector: FindsNothing())
+            .transcript("Client: Doom was on.\nClient: Then Chocolate Doom, and Doom again.")
+        var removal = Removal(transcript)
+        removal.type("chocolate doom")
+        let asked = try XCTUnwrap(removal.asked)
+        XCTAssertEqual(asked.places.count, 3)
+        XCTAssertEqual(asked.places[asked.current], asked.hits.first)
+        removal.step(by: -1)
+        XCTAssertEqual(removal.asked?.current, 0, "the offer before it is still a step away")
+    }
 }

@@ -163,6 +163,19 @@ import XCTest
         XCTAssertEqual(m.removal?.typed, "")
     }
 
+    /// Centering a turn taller than the window showed its end, wherever in it
+    /// the word was.
+    func testAMatchEarlyInATurnTallerThanTheWindowIsBroughtIntoView() async throws {
+        let turn = "Client: Zanzibar was first. " + String(repeating: "And then the week went on much as it had before. ", count: 80)
+        m.removal = Removal(try await Deidentifier(detector: ScriptedDetector()).transcript(turn))
+        await settle()
+        try await search("Zanzibar")
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        let scroll = try XCTUnwrap(all(try XCTUnwrap(window.contentView)).compactMap { $0 as? NSScrollView }.first)
+        XCTAssertGreaterThan(try XCTUnwrap(scroll.documentView).frame.height, 2 * scroll.contentView.bounds.height)
+        XCTAssertLessThan(scroll.contentView.bounds.minY, 20, "the first line isn't in view")
+    }
+
     func testAWordPickedWhileInTheFieldStaysPicked() async throws {
         try await search("Castlebridge")
         // What a click on a word does: the pick, and the cursor out of the field.

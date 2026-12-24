@@ -40,6 +40,17 @@ struct TurnText: View, Equatable {
             .tint(.primary)
     }
 
+    /// What to scroll to the turn by, so that the piece numbered `piece` is in
+    /// view. A turn of a few lines goes to the middle. A longer one may be
+    /// taller than the window: the point as far down it as the piece is goes
+    /// as far down the window.
+    func anchor(showing piece: Int) -> UnitPoint {
+        let length = pieces.reduce(0) { $0 + $1.text.count }
+        guard length > 300 else { return .center }
+        let before = pieces.prefix(piece).reduce(0) { $0 + $1.text.count }
+        return UnitPoint(x: 0.5, y: Double(before) / Double(length))
+    }
+
     /// Where a click on a word goes, and what is read back from it.
     static func link(_ place: Removal.Place) -> URL { URL(string: "relay-word:\(place.turn).\(place.piece)")! }
 

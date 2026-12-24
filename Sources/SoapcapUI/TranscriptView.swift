@@ -114,7 +114,8 @@ private struct MinuteBlocks: View {
                     if let first = blocks.min(), let last = blocks.max() { visible = first...last }
                 }
                 .onChange(of: goal, initial: true) {
-                    if let goal { scroller.scrollTo(Turn(number: goal.turn), anchor: .center) }
+                    guard let goal, let marks, marks.indices.contains(goal.turn) else { return }
+                    scroller.scrollTo(Turn(number: goal.turn), anchor: marks[goal.turn].anchor(showing: goal.pieces.lowerBound))
                 }
             }
             if let index, index.blocks.count > 1 {

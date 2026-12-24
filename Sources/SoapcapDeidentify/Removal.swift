@@ -151,6 +151,8 @@ public struct Removal: Equatable, Sendable {
         clear()
         typed = text
         look()
+        // It starts at the first place found, and only without one at an offer.
+        if let asked, let first = asked.hits.first, let at = asked.places.firstIndex(of: first), at > 0 { step(by: at) }
     }
 
     /// Ticks an offer, or takes the tick away.
