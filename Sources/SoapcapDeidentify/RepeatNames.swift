@@ -12,47 +12,53 @@ public enum RepeatNames {
     /// names ("Smith" of "Smith-Jones"), and one missed piece undoes the
     /// rest. So a name takes in the whole of the word it is part of, and it
     /// and each capitalized part of it is replaced wherever it appears, in
-    /// the plural too.
+    /// the plural too. All of these have the label and the sureness of the
+    /// surest name finding they come from.
     public static func spans(in text: String, found: [Span]) -> [Span] {
-        /// The names to look for, each with its label.
-        var labels: [Substring: String] = [:]
+        /// The names to look for, each with the finding it came from.
+        var sources: [Substring: Span] = [:]
         var toFind: [Substring] = []
         var hits: [Span] = []
 
-        func follow(_ name: Substring, _ label: String) {
-            guard labels[name] == nil else { return }
-            labels[name] = label
+        func follow(_ name: Substring, from source: Span) {
+            guard sources[name] == nil else { return }
+            sources[name] = source
             if name.count > 1 { toFind.append(name) }
         }
-        func replace(_ range: Range<String.Index>, _ label: String) {
+        func replace(_ range: Range<String.Index>, from source: Span) {
             let range = whole(range, in: text)
-            hits.append(Span(range, label))
-            for name in [text[range]] + parts(of: text[range]) where name.first?.isUppercase == true { follow(name, label) }
+            hits.append(Span(range, source.label, confidence: source.confidence))
+            for name in [text[range]] + parts(of: text[range]) where name.first?.isUppercase == true { follow(name, from: source) }
         }
 
-        for span in found where followed.contains(span.label) {
+        // The surest finding first, with all that follows from it, so that a
+        // name several findings lead to goes by the surest of them. Between
+        // equals, the one found first.
+        let names = found.enumerated().filter { followed.contains($0.element.label) }
+            .sorted { ($1.element.confidence, $0.offset) < ($0.element.confidence, $1.offset) }
+        var next = 0
+        for span in names.map(\.element) {
             let range = bare(span.range, in: text)
             guard !range.isEmpty else { continue }
-            follow(text[range], span.label)
-            replace(range, span.label)
-        }
-        // Finding one may turn up further names, which are looked for in turn.
-        var next = 0
-        while next < toFind.count {
-            let name = toFind[next]
-            next += 1
-            let pattern = #"(?<!\w)"# + NSRegularExpression.escapedPattern(for: String(name)) + #"(?:e?s)?(?!\w)"#
-            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
-            for range in Rules.matches(of: regex, in: text) where Removal.same(String(name), String(text[range])) {
-                replace(range, labels[name]!)
+            follow(text[range], from: span)
+            replace(range, from: span)
+            // Finding one may turn up further names, which are looked for in turn.
+            while next < toFind.count {
+                let name = toFind[next]
+                next += 1
+                let pattern = #"(?<!\w)"# + NSRegularExpression.escapedPattern(for: String(name)) + #"(?:e?s)?(?!\w)"#
+                guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
+                for range in Rules.matches(of: regex, in: text) where Removal.same(String(name), String(text[range])) {
+                    replace(range, from: sources[name]!)
+                }
             }
         }
 
         return SpanFilter.mergingOverlaps(hits).map { hit in
             // A plural gets its name's token, whatever it was taken for itself.
             let word = text[hit.range]
-            let singular = labels.keys.filter { $0.count < word.count && Removal.same(String($0), String(word)) }.max { $0.count < $1.count }
-            var span = Span(hit.range, labels[singular ?? word] ?? hit.label)
+            let singular = sources.keys.filter { $0.count < word.count && Removal.same(String($0), String(word)) }.max { $0.count < $1.count }
+            var span = Span(hit.range, sources[singular ?? word]?.label ?? hit.label, confidence: hit.confidence)
             span.name = singular.map(String.init)
             return span
         }

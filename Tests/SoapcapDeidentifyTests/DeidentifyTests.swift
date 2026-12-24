@@ -148,6 +148,36 @@ final class RepeatNamesTests: XCTestCase {
         let text = "Ms. O'Neil-Reyes (again O'Neil-Reyes)"
         XCTAssertEqual(RepeatNames.spans(in: text, found: [span(text, "O'Neil-Reyes", "LAST_NAME")]).count, 2)
     }
+
+    /// As Deidentifier puts them together: the names found give way to what
+    /// RepeatNames says is to go for them.
+    private func redacted(_ text: String, _ found: [Span]) -> String {
+        let others = found.filter { !Deidentifier.nameLabels.contains($0.label) }
+        return Redactor.redact(text, SpanFilter.mergingOverlaps(others + RepeatNames.spans(in: text, found: found))).text
+    }
+
+    /// Or a barely found name would outrank whatever it overlaps.
+    func testARepeatIsOnlyAsSureAsTheFindingItRepeats() {
+        let address = "123 Oak Lane is near."
+        XCTAssertEqual(redacted(address, [span(address, "123 Oak", "STREET_ADDRESS", confidence: 0.99),
+                                          span(address, "Oak Lane", "FIRST_NAME", confidence: 0.51)]),
+                       "[STREET_ADDRESS_1] is near.")
+        // Found twice under two labels: the surer one goes for both.
+        let twice = "Jordan and Jordan."
+        let second = Span(twice.range(of: "Jordan", options: .backwards)!, "LAST_NAME", confidence: 0.6)
+        XCTAssertEqual(redacted(twice, [span(twice, "Jordan", "FIRST_NAME"), second]), "[FIRST_NAME_1] and [FIRST_NAME_1].")
+    }
+
+    /// A part and a plural come from the joined name too, however the parts
+    /// were found by themselves.
+    func testAPartAndAPluralAreAsSureAsTheSurestNameTheyComeFrom() {
+        let text = "Jones saw Smith-Jones and the Joneses."
+        XCTAssertEqual(redacted(text, [span(text, "Jones", "LAST_NAME", confidence: 0.6),
+                                       span(text, "Smith-Jones", "FIRST_NAME", confidence: 0.9)]),
+                       "[FIRST_NAME_1] saw [FIRST_NAME_2] and the [FIRST_NAME_1].")
+        let found = RepeatNames.spans(in: text, found: [span(text, "Smith-Jones", "FIRST_NAME", confidence: 0.9)])
+        XCTAssertEqual(found.map(\.confidence), [0.9, 0.9, 0.9])
+    }
 }
 
 /// The label handling soapcap's test/run.sh checks with stub helpers.
