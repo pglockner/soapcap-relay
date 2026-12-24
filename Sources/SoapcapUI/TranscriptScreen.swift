@@ -95,12 +95,12 @@ struct TranscriptScreen: View {
     }
 
     /// Does `work` on what the field holds now, never on an older search.
-    private func change(_ work: @escaping (inout Removal) -> Void) {
-        let waited = draft.text != nil
+    private func change(_ work: (inout Removal) -> Void) {
         searchNow()
-        // A letter not yet drawn: the field is drawn holding it before `work`
-        // empties it, or it keeps the letters.
-        if waited { DispatchQueue.main.async { apply(work) } } else { apply(work) }
+        // At once, never put off: an Undo run after the screen has been left
+        // brings a name back into what is handed off, and a Remove run after
+        // another letter acts on a search the field no longer holds.
+        apply(work)
     }
 
     private func apply(_ work: (inout Removal) -> Void) {

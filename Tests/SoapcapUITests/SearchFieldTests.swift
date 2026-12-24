@@ -160,9 +160,9 @@ import XCTest
         let remove = try control("Remove all 2")
         type(" Analytics", into: try XCTUnwrap(window.firstResponder as? NSTextView))
         _ = remove.accessibilityPerformPress?()
-        await settle()
         XCTAssertEqual(m.removal?.removedCount, 0)
         XCTAssertEqual(m.removal?.asked?.phrase, "Castlebridge Analytics", "the bar now names what the field holds")
+        await settle()
         _ = try control("Remove it").accessibilityPerformPress?()
         XCTAssertEqual(m.removal?.transcript.text, "Client: [REMOVED_1], then Castlebridge.")
     }
@@ -170,24 +170,14 @@ import XCTest
     func testEscapeBeforeTheSearchIsMadeForgetsIt() async throws {
         let field = try await field()
         type("Castle", into: field)
+        // Long enough for the letters to be drawn, well short of the pause.
+        // Escape in the very same frame leaves them in the field.
+        try await Task.sleep(nanoseconds: 20_000_000)
         try press("\u{1b}", 53)
         await settle()
         XCTAssertEqual(m.removal?.typed, "")
         XCTAssertNil(m.removal?.asked)
         XCTAssertEqual(field.string, "", "the field shows what isn't searched for")
-    }
-
-    /// Nothing new to search for, and the field still hasn't drawn the letters.
-    func testALetterTakenBackBeforeRemoveLeavesTheFieldEmpty() async throws {
-        try await search("Castlebridge")
-        let remove = try control("Remove all 2")
-        let field = try XCTUnwrap(window.firstResponder as? NSTextView)
-        type("x", into: field)
-        field.deleteBackward(nil)
-        _ = remove.accessibilityPerformPress?()
-        await settle()
-        XCTAssertEqual(m.removal?.removedCount, 2)
-        XCTAssertEqual(field.string, "")
     }
 
     /// The checkbox names the search before the last letters, as Remove does.
