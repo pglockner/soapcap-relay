@@ -26,9 +26,12 @@ struct ReadyScreen: View {
                     }
                 }
             }
+            // The room of the line under the buttons once a session runs.
+            Text(" ").hidden()
             Spacer()
             VStack(spacing: 10) {
                 Text("Use headphones, and turn on Do Not Disturb.").foregroundStyle(.secondary)
+                MuteReminder()
                 if Beta.isBeta(AppVersion.current.marketing) {
                     HStack(spacing: 6) {
                         BetaBadge()

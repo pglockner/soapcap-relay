@@ -14,7 +14,7 @@ The first time, a setup screen asks for two permissions: **Microphone**, for you
 
 - Use headphones if you can, and turn on Do Not Disturb.
 - **Start session** begins transcribing. No audio is recorded: what is heard becomes text.
-- **Pause** stops listening, and **Resume** carries on. The session's time shows in the menu bar while it runs.
+- **Pause** stops listening, and **Resume** carries on. Muting yourself in the call doesn't mute your microphone in Relay, so choose **Pause** before saying anything that shouldn't be in the transcript. The session's time shows in the menu bar while it runs.
 - **Stop** ends the session. It can't be taken up again.
 
 Closing the window doesn't quit the app, and a recording goes on. **Window › Soapcap Relay** (Cmd-0) brings it back, and so do the Dock icon and, while recording, **Show Soapcap Relay** under the time in the menu bar. Quit with Cmd-Q.
