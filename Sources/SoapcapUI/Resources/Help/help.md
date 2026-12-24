@@ -49,7 +49,7 @@ If one side of the call was silent, the screen says so, and the text asks the AI
 ## Privacy
 
 - Audio is never written to disk. A session is held in memory and is gone when you start a new one or quit, unless you save it as text.
-- Nothing from a session leaves this Mac until you hand it off. The only download is the de-identification model, from huggingface.co.
+- Nothing from a session leaves this Mac until you hand it off. The app downloads the de-identification model, from huggingface.co, and macOS fetches Apple's speech model if it lacks it.
 - De-identifying is best effort, so treat what you hand off as patient information.
 - Hand it only to an account covered by a business associate agreement (BAA) with you. A BAA covers an account and named features, not a brand. ChatGPT Free, Go, Plus, Pro and Business accounts have none, and neither do Claude Free, Pro, Max, Ultra and Team accounts (checked December 2026). Some others can, once you accept the agreement for that account: Claude Enterprise, for example, or ChatGPT for Clinicians, a separate free workspace for verified US clinicians. Check with the provider whether you qualify.
 - The copied text is marked private for clipboard managers and isn't shared with your other devices.

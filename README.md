@@ -18,7 +18,19 @@ This is not legal advice. The software is provided as is, with no warranty
 
 - macOS 26 or newer on Apple silicon.
 - A telehealth call that plays through the Mac.
+- Sessions in English. De-identifying has only been tested in English, so the
+  app transcribes nothing else.
 - The de-identification model, about 130 MB, which the app downloads.
+
+## Install
+
+Download [Soapcap-Relay.zip](https://github.com/pglockner/soapcap-relay/releases/latest/download/Soapcap-Relay.zip),
+unzip it, drag **Soapcap Relay** into Applications and open it. It asks for the
+microphone, for system audio (to hear the other side of a call) and to download
+the model.
+
+To update, quit, drag the new app into Applications and choose **Replace**.
+**Uninstall Soapcap Relay…**, at the bottom of Settings, removes it.
 
 ## Build
 
@@ -41,13 +53,16 @@ The app's Help explains a session, removing words and handing off. It is in
 Closing the window ends nothing: the app keeps running, and **Window › Soapcap
 Relay** brings it back.
 
+To report a problem, choose **Help › Report a Problem**, and leave out anything
+from a session.
+
 ## Privacy
 
 - Audio is never written to disk. Session text is written only when you
   choose **Save as text…**.
-- Nothing from a session leaves the Mac until you hand it off. The only
-  download is the de-identification model, from huggingface.co, checked
-  against pinned checksums.
+- Nothing from a session leaves the Mac until you hand it off. The app
+  downloads the de-identification model, from huggingface.co, checked against
+  pinned checksums, and macOS fetches Apple's speech model if it lacks it.
 - Words you remove are kept in memory only as long as **Undo** can bring
   them back.
 
@@ -61,7 +76,8 @@ swift test
 `swift test` runs the unit tests, and `check.sh` the checks described in
 [`Checks/README.md`](Checks/README.md). `swift run DeidentifyProbe FILE`
 de-identifies a file, and `swift run CaptureProbe 15` prints what it hears.
-The code's module names are still `Soapcap…`.
+Tests that need a model, audio hardware or Apple's speech recognition skip
+where those are missing. The code's module names are still `Soapcap…`.
 
 `Assets/relay.icns` and `icon.png` are rendered from `Assets/icon.svg`
 (`icon-small.svg` at 16 and 32 pixels) with headless Chromium, and packed with
