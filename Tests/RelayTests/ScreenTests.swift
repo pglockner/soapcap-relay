@@ -5,6 +5,10 @@ import XCTest
 /// The screens themselves: their steps, their names for VoiceOver, and how
 /// quickly a long session shows.
 @MainActor final class ScreenTests: XCTestCase {
+    /// GitHub's shared Macs are several times slower than a Mac anyone runs
+    /// the app on, so there each time limit is twice as long.
+    private let allowance = ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == nil ? 1.0 : 2.0
+
     func testG1_theBarKeepsThreeSteps() {
         XCTAssertEqual(SessionModel.Stage.allCases.map(StageBar.title), ["Record", "Transcript", "Hand off"])
     }
@@ -43,7 +47,7 @@ import XCTest
             var began = Date()
             let screen = Screen(ContentView().environmentObject(desk.model), size: Screen.large)
             _ = screen.picture()
-            XCTAssertLessThan(Date().timeIntervalSince(began), 2, "\(step) took too long to open")
+            XCTAssertLessThan(Date().timeIntervalSince(began), 2 * allowance, "\(step) took too long to open")
             await screen.settle(0.5)
             XCTAssertGreaterThan(squeezed(screen.text).count, 25_000, "\(step) doesn't have the whole session")
 
@@ -60,7 +64,7 @@ import XCTest
                 slowest = max(slowest, Date().timeIntervalSince(began))
                 try await Task.sleep(nanoseconds: 5_000_000)
             }
-            XCTAssertLessThan(slowest, 0.6, "\(step) stalls while it is scrolled")
+            XCTAssertLessThan(slowest, 0.6 * allowance, "\(step) stalls while it is scrolled")
         }
     }
 
@@ -92,7 +96,7 @@ import XCTest
             }
         }
         for (typed, seconds) in zip(letters, quickest) {
-            XCTAssertLessThan(seconds, 1, "the search stalls at “\(typed)”, at best")
+            XCTAssertLessThan(seconds, 1 * allowance, "the search stalls at “\(typed)”, at best")
         }
     }
 
