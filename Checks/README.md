@@ -19,7 +19,7 @@ the one `SOAPCAP_DEIDENTIFY_MODEL` names, and say SKIP when there is none.
 `--notes` stops unless `RELAY_NOTES_MODEL` names the model to write with.
 
 **The checks are fixed.** `check.sh`, `Checks/` and `Tests/RelayTests/` are as
-they are at the tag `checks-v7`, and a run says so, and fails, when they
+they are at the tag `checks-v8`, and a run says so, and fails, when they
 aren't. When one looks wrong, write down why and leave it. The tests call the
 app by the names they were given (`Removal`, `DeidentifiedTranscript`,
 `HandoffText`, `SessionModel.handoffText`, `Launcher`, `AppDelegate.session`,

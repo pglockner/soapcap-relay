@@ -12,7 +12,7 @@ import subprocess
 
 from swift_text import ROOT
 
-BASE = "b0f1f51"
+BASE = "a7cc2a2"
 KEPT = ("SoapcapCaptureTests", "SoapcapDeidentifyTests", "SoapcapPIITests")
 LIST = "REMOVED_TESTS.md"
 

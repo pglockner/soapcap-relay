@@ -13,7 +13,7 @@ from pathlib import Path
 from swift_text import ROOT, app_folders, split, swift, where
 
 HELP = "Sources/SoapcapUI/Resources/Help/help.md"
-BASE = "b0f1f51"  # The Soapcap commit this repository started from.
+BASE = "a7cc2a2"  # The Soapcap commit this repository started from (b0f1f51 there).
 
 
 def read(path):
