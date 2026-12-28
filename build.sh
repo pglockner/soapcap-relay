@@ -4,9 +4,10 @@
 # signing identity to keep macOS privacy grants across rebuilds, or to a
 # Developer ID Application identity for a build to hand to notarize.sh.
 # RELAY_BUNDLE_ID and RELAY_OUT give a build its own identifier and
-# folder, so that one signed another way can sit beside the usual one with
-# permissions of its own. RELAY_TEST_SESSIONS=1 makes a trial build, with a
-# Test menu of made-up sessions.
+# folder, so that one signed another way can sit beside the usual one: its
+# permissions, settings, model and transcripts are its own.
+# RELAY_TEST_SESSIONS=1 makes a trial build, with a Test menu of made-up
+# sessions.
 set -eu
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cd "$here"

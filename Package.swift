@@ -24,7 +24,7 @@ let package = Package(
         .target(name: "SoapcapNote", dependencies: ["SoapcapDeidentify"], path: "Sources/SoapcapNote",
                 resources: [.copy("Resources/prompts")]),
         // De-identifying: the text rules around a detector, with no model of its own.
-        .target(name: "SoapcapDeidentify", path: "Sources/SoapcapDeidentify"),
+        .target(name: "SoapcapDeidentify", dependencies: ["SoapcapCore"], path: "Sources/SoapcapDeidentify"),
         // The model behind de-identifying. The only target that pulls in OpenMedKit.
         .target(name: "SoapcapPII", dependencies: ["SoapcapDeidentify", .product(name: "OpenMedKit", package: "openmed"),
                                                    .product(name: "Transformers", package: "swift-transformers")],

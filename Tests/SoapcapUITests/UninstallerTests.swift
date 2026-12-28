@@ -27,8 +27,8 @@ final class UninstallerTests: XCTestCase {
         XCTAssertEqual(uninstaller.leftovers, [])
         XCTAssertEqual(uninstaller.bytes, 0)
 
-        let config = try write("Application Support/Soapcap Relay/deidentify-model/config.json", bytes: 3000)
-        let pii = try write("Application Support/Soapcap Relay/deidentify-model/weights.safetensors", bytes: 500)
+        let config = try write("Application Support/test.soapcap/deidentify-model/config.json", bytes: 3000)
+        let pii = try write("Application Support/test.soapcap/deidentify-model/weights.safetensors", bytes: 500)
         let cache = try write("Caches/test.soapcap/Cache.db", bytes: 40)
         let state = try write("Saved Application State/test.soapcap.savedState/windows.plist", bytes: 2)
         let compiled = try write("../C/test.soapcap/com.apple.metal/functions.data", bytes: 7)
@@ -52,7 +52,7 @@ final class UninstallerTests: XCTestCase {
         // What a version that cached what it fetched left behind.
         let cached = [try write("Caches/test.soapcap/Cache.db"), try write("Caches/test.soapcap/Cache.db-wal"),
                       try write("Caches/test.soapcap/fsCachedData/reply")]
-        let kept = [try write("Application Support/Soapcap Relay/deidentify-model/weights.safetensors"), try write("Caches/com.example.other/Cache.db")]
+        let kept = [try write("Application Support/test.soapcap/deidentify-model/weights.safetensors"), try write("Caches/com.example.other/Cache.db")]
 
         uninstaller.removeCache()
         for gone in cached { XCTAssertFalse(FileManager.default.fileExists(atPath: gone.path), gone.path) }

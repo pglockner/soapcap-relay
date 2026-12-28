@@ -4,7 +4,7 @@ import SwiftUI
 
 /// What the app leaves on a Mac, and removing it.
 struct Uninstaller {
-    var bundleID = Uninstaller.identity(of: .main)
+    var bundleID = AppIdentity.current.bundleID
     var library = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library")
     var app = Bundle.main.bundleURL
     /// A cache macOS keeps for each user outside the Library. What it compiles
@@ -31,15 +31,11 @@ struct Uninstaller {
         if (try? reset.run()) != nil { reset.waitUntilExit() }
     }
 
-    /// Whose folders and settings these are: the app's, also for a copy run
-    /// from the package, which has no Info.plist to say so.
-    static func identity(of bundle: Bundle) -> String { bundle.bundleIdentifier ?? "com.jukenzie.soapcap-relay" }
-
     /// Where macOS files what the app fetches. The app has no use for it.
     var cache: URL { library.appending(path: "Caches/\(bundleID)") }
 
     /// The model it downloaded, and the transcripts it keeps.
-    var models: URL { library.appending(path: "Application Support/Soapcap Relay") }
+    var models: URL { library.appending(path: "Application Support/\(AppIdentity(bundleID: bundleID).folder)") }
 
     /// Every place the app, or macOS on its behalf, may have put something.
     var places: [URL] {

@@ -12,7 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The app's session, with the real keychain and folder. The checks put a
     /// stand-in here before they run the app.
     @MainActor static var makeSession: () -> SessionModel = {
-        SessionModel(files: SealedFiles(folder: ModelFiles.ownDirectory.deletingLastPathComponent().appending(path: "recent"), keys: LoginKeychain()))
+        SessionModel(files: SealedFiles(folder: AppIdentity.current.support.appending(path: "recent"), keys: LoginKeychain()))
     }
     var uninstaller = Uninstaller.ofTheApp
 

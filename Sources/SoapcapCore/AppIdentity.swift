@@ -1,6 +1,8 @@
 import Foundation
 
-/// Which copy of the app this is.
+/// Which copy of the app this is. Its settings, its folder and the key to its
+/// transcripts all go by its bundle ID, so that a trial build beside the
+/// released app shares none of them.
 public struct AppIdentity: Equatable, Sendable {
     /// The one people download.
     public static let released = AppIdentity(bundleID: "com.jukenzie.soapcap-relay")
@@ -15,8 +17,9 @@ public struct AppIdentity: Equatable, Sendable {
 
     public static var current: AppIdentity { AppIdentity(of: .main) }
 
-    /// The name of its folder in Application Support.
-    public var folder: String { "Soapcap Relay" }
+    /// The name of its folder in Application Support. The released one has
+    /// the app's name for it, where 0.1.0 put the model.
+    public var folder: String { self == .released ? "Soapcap Relay" : bundleID }
 
     /// Its folder there: the model, and the transcripts it keeps.
     public var support: URL { URL.applicationSupportDirectory.appending(path: folder, directoryHint: .isDirectory) }

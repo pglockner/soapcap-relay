@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Security
+import SoapcapCore
 import SoapcapDeidentify
 
 /// The key to the kept transcripts, in the login keychain.
@@ -13,13 +14,16 @@ import SoapcapDeidentify
 /// Only `App.swift` makes one of these. Tests have a stand-in, since this
 /// one reaches the keychain of whoever is at the Mac.
 struct LoginKeychain: KeyStore {
-    private static let item: [CFString: Any] = [
-        kSecClass: kSecClassGenericPassword, kSecAttrService: "com.jukenzie.soapcap-relay", kSecAttrAccount: "recent transcripts",
-    ]
+    /// A trial build beside the released app has a key of its own.
+    var app = AppIdentity.current
+
+    private var item: [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: app.bundleID, kSecAttrAccount: "recent transcripts"]
+    }
 
     func key() throws -> SymmetricKey? {
         var found: CFTypeRef?
-        let status = SecItemCopyMatching(Self.item.merging([kSecReturnData: true]) { $1 } as CFDictionary, &found)
+        let status = SecItemCopyMatching(item.merging([kSecReturnData: true]) { $1 } as CFDictionary, &found)
         switch status {
         case errSecSuccess: return try Halves(stored: found as? Data ?? Data()).key()
         case errSecItemNotFound: return nil
@@ -31,7 +35,7 @@ struct LoginKeychain: KeyStore {
         guard SecureEnclave.isAvailable else { throw KeyStoreError.refused("This Mac has no Secure Enclave.") }
         let halves: Halves
         do { halves = try Halves() } catch { throw KeyStoreError.refused(error.localizedDescription) }
-        let new = Self.item.merging([kSecValueData: halves.stored, kSecAttrLabel: "Soapcap Relay transcripts"]) { $1 }
+        let new = item.merging([kSecValueData: halves.stored, kSecAttrLabel: "Soapcap Relay transcripts"]) { $1 }
         var status = SecItemAdd(new as CFDictionary, nil)
         if status == errSecDuplicateItem {
             // What is there doesn't work.
@@ -43,7 +47,7 @@ struct LoginKeychain: KeyStore {
     }
 
     func deleteKey() throws {
-        let status = SecItemDelete(Self.item as CFDictionary)
+        let status = SecItemDelete(item as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Self.refused(status) }
     }
 

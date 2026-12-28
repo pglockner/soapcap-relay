@@ -1,4 +1,5 @@
 import Foundation
+import SoapcapCore
 
 /// One file of the de-identification model, pinned to an exact revision and checksum.
 public struct ModelFile: Equatable, Sendable {
@@ -30,7 +31,7 @@ public enum ModelFiles {
     /// The app's own folder, whatever SOAPCAP_DEIDENTIFY_MODEL says: the
     /// only one Remove deletes.
     public static var ownDirectory: URL {
-        URL.applicationSupportDirectory.appending(path: "Soapcap Relay/deidentify-model", directoryHint: .isDirectory)
+        AppIdentity.current.support.appending(path: "deidentify-model", directoryHint: .isDirectory)
     }
 
     /// Whether SOAPCAP_DEIDENTIFY_MODEL names the folder, in place of the app's own.
