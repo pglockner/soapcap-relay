@@ -20,6 +20,18 @@ final class StopwatchTests: XCTestCase {
         XCTAssertEqual(watch.seconds(at: at(9999)), 170)
     }
 
+    func testAClockSetBackLosesOnlyTheTimeSinceTheLastLook() {
+        var watch = Stopwatch()
+        watch.run(at: at(0))
+        XCTAssertEqual(watch.seconds(at: at(600)), 600)
+        XCTAssertEqual(watch.seconds(at: at(300)), 600)              // set back by five minutes
+        XCTAssertEqual(watch.seconds(at: at(360)), 660)
+        XCTAssertEqual(watch.pause(at: at(100)), 660)                // and again, just before a pause
+        XCTAssertEqual(watch.endPause(at: at(40)), 0)                // and during it
+        watch.run(at: at(40))
+        XCTAssertEqual(watch.halt(at: at(50)), 670)
+    }
+
     func testStoppingWhilePausedCountsNothingMore() {
         var watch = Stopwatch()
         watch.run(at: at(0))
