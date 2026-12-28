@@ -30,7 +30,7 @@ import XCTest
         return KeptSession(details: .init(began: time, stopped: time, seconds: 60), transcript: transcript)
     }
 
-    /// Only a file that is really gone was deleted by another copy of Relay.
+    /// Only a file that is really gone was deleted from outside.
     func testAFolderThatCannotBeReadLosesNothing() async throws {
         let recent = recent(Keys())
         recent.add(try await session())
@@ -41,7 +41,7 @@ import XCTest
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
         try FileManager.default.removeItem(at: folder)
         recent.sweep()
-        XCTAssertEqual(recent.sessions.count, 0, "deleted by another copy")
+        XCTAssertEqual(recent.sessions.count, 0, "deleted from outside")
     }
 
     /// Files whose key is gone go after seven days, and then nothing is said

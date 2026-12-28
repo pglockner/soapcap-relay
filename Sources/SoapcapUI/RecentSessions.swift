@@ -282,7 +282,7 @@ import SoapcapDeidentify
             if goes(session) <= now() {
                 delete(session.id)
             } else if session.isStored, files?.isThere(session.id) == false {
-                // Another copy of Relay deleted it.
+                // Its file was deleted from outside.
                 delete(session.id)
             }
         }
@@ -410,7 +410,7 @@ import SoapcapDeidentify
         case .unreadable:
             await read()
         case .keyGone:
-            // The key may have come back, or another copy have made a new one.
+            // The key may have come back.
             await files.unlock(toWrite: false, again: true)
             guard !hasEnded else { return }
             if files.lock == .keyGone { needingOldKey?.forEach(deleteFile) }

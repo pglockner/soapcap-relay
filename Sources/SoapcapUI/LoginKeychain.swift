@@ -34,8 +34,7 @@ struct LoginKeychain: KeyStore {
         let new = Self.item.merging([kSecValueData: halves.stored, kSecAttrLabel: "Soapcap Relay transcripts"]) { $1 }
         var status = SecItemAdd(new as CFDictionary, nil)
         if status == errSecDuplicateItem {
-            // Another copy of Relay was quicker, or what is there doesn't work.
-            do { if let theirs = try key() { return theirs } } catch KeyStoreError.useless {}
+            // What is there doesn't work.
             try deleteKey()
             status = SecItemAdd(new as CFDictionary, nil)
         }

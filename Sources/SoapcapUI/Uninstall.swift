@@ -9,7 +9,8 @@ struct Uninstaller {
     var app = Bundle.main.bundleURL
     /// A cache macOS keeps for each user outside the Library. What it compiles
     /// for an app's drawing goes there, in a folder named for the app.
-    var systemCache: URL? = {
+    var systemCache = userCache
+    static let userCache: URL? = {
         var path = [CChar](repeating: 0, count: Int(PATH_MAX))
         guard confstr(_CS_DARWIN_USER_CACHE_DIR, &path, path.count) > 0 else { return nil }
         return URL(fileURLWithPath: String(cString: path), isDirectory: true)

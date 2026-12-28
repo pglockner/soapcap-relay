@@ -1,3 +1,3 @@
 import SoapcapUI
 
-SoapcapApp.main()
+if OnlyCopy.isThis() { SoapcapApp.main() }
