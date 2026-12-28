@@ -24,10 +24,10 @@ This is not legal advice. The software is provided as is, with no warranty
 
 ## Install
 
-Download [Soapcap-Relay.zip](https://github.com/pglockner/soapcap-relay/releases/latest/download/Soapcap-Relay.zip),
-unzip it, drag **Soapcap Relay** into Applications and open it. It asks for the
-microphone, for system audio (to hear the other side of a call) and to download
-the model. Make a short trial recording before your first real session, since
+Download [Soapcap-Relay.dmg](https://github.com/pglockner/soapcap-relay/releases/latest/download/Soapcap-Relay.dmg),
+open it, drag **Soapcap Relay** into Applications and open it from there. It asks
+for the microphone, for system audio (to hear the other side of a call) and to
+download the model. Make a short trial recording before your first real session, since
 macOS may first have to download its speech model.
 
 To update, quit, drag the new app into Applications and choose **Replace**.
@@ -45,6 +45,11 @@ unless `RELAY_SIGN_IDENTITY` names a code-signing identity. With an ad hoc
 signature, macOS forgets the app's permissions on each rebuild.
 `RELAY_TEST_SESSIONS=1 ./build.sh` makes a trial build with a **Test** menu of
 made-up sessions. `notarize.sh` refuses such a build.
+
+The download is a disk image of the notarized app, which is in the zip that
+`notarize.sh` leaves. With [uv](https://docs.astral.sh/uv/) installed,
+`uv run make-dmg.py APP Assets/dmg-background.tiff OUTPUT.dmg` makes it,
+unsigned.
 
 ## Using it
 
