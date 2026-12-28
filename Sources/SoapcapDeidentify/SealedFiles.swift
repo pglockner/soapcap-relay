@@ -116,16 +116,17 @@ import Foundation
     public func isNewer(_ id: UUID) -> Bool {
         guard let file = try? FileHandle(forReadingFrom: file(id)) else { return false }
         defer { try? file.close() }
-        return Self.number(of: (try? file.read(upToCount: 64)) ?? Data()).map { $0 > Self.format } ?? false
+        guard let start = try? file.read(upToCount: Self.longestLine), let line = Self.firstLine(of: start) else { return false }
+        return Self.number(in: line).map { $0 > Self.format } ?? false
     }
 
     public func open<Details: Decodable>(_ id: UUID, as _: Details.Type) throws -> Opened<Details> {
         guard let key else { throw Problem.locked }
-        guard let data = try? Data(contentsOf: file(id)), let number = Self.number(of: data) else { throw Problem.damaged }
-        guard number <= Self.format else { throw Problem.newer }
+        guard let data = try? Data(contentsOf: file(id)), let line = Self.firstLine(of: data) else { throw Problem.damaged }
+        guard line == Self.line else { throw Self.number(in: line).map { $0 > Self.format } == true ? Problem.newer : Problem.damaged }
         do {
-            let box = try AES.GCM.SealedBox(combined: data.dropFirst(Self.line.count))
-            let contents = try JSONDecoder().decode(Contents<Details>.self, from: AES.GCM.open(box, using: key, authenticating: Self.bound(id)))
+            let box = try AES.GCM.SealedBox(combined: data.dropFirst(line.count))
+            let contents = try JSONDecoder().decode(Contents<Details>.self, from: AES.GCM.open(box, using: key, authenticating: Self.bound(line, id)))
             return Opened(id: id, details: contents.details, transcript: contents.transcript.made)
         } catch {
             throw Problem.damaged
@@ -137,7 +138,7 @@ import Foundation
         guard let key else { throw Problem.locked }
         try leaveOutOfBackups()
         let contents = try JSONEncoder().encode(Contents(transcript: Words(transcript), details: details))
-        guard let sealed = try AES.GCM.seal(contents, using: key, authenticating: Self.bound(id)).combined else { throw Problem.damaged }
+        guard let sealed = try AES.GCM.seal(contents, using: key, authenticating: Self.bound(Self.line, id)).combined else { throw Problem.damaged }
         try (Self.line + sealed).write(to: file(id), options: .atomic)
     }
 
@@ -164,12 +165,21 @@ import Foundation
     private static var line: Data { Data("\(title)\(format)\n".utf8) }
 
     /// What a file's seal vouches for besides its contents.
-    private static func bound(_ id: UUID) -> Data { line + Data(id.uuidString.utf8) }
+    private static func bound(_ line: Data, _ id: UUID) -> Data { line + Data(id.uuidString.utf8) }
 
-    /// The number of the format a file is in; nil when it isn't Relay's.
-    private static func number(of data: Data) -> Int? {
-        guard data.starts(with: Data(title.utf8)), let end = data.prefix(64).firstIndex(of: UInt8(ascii: "\n")) else { return nil }
-        return Int(String(decoding: data[data.startIndex..<end].dropFirst(title.utf8.count), as: UTF8.self))
+    private static let longestLine = 64
+
+    /// The line a file begins with, and its end.
+    private static func firstLine(of data: Data) -> Data? {
+        data.prefix(longestLine).firstIndex(of: UInt8(ascii: "\n")).map { Data(data[data.startIndex...$0]) }
+    }
+
+    /// The number of the format a first line names; nil when it isn't Relay's,
+    /// to the letter.
+    private static func number(in line: Data) -> Int? {
+        guard line.starts(with: Data(title.utf8)) else { return nil }
+        let number = Int(String(decoding: line.dropFirst(title.utf8.count).dropLast(), as: UTF8.self))
+        return number.flatMap { line == Data("\(title)\($0)\n".utf8) ? $0 : nil }
     }
 
     fileprivate struct Contents<Details> {
