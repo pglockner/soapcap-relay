@@ -4,11 +4,11 @@
 
 - Start the next session as soon as you stop one: names are taken out of the last transcript in the background, and it waits for you under **Recent**
 - **Recent** keeps your transcripts for 7 days, encrypted on this Mac and left out of Time Machine, once their names are removed (best effort). It shows which you still have to hand off and when each will be deleted. Past 15, the oldest ones you've handed off make room. If you like, a setting deletes each one a day after its hand-off
-- If you've been away and transcripts you hadn't handed off were deleted, **Recent** says how many
+- If you've been away and transcripts you hadn't handed off were deleted, **Recent** says how many, until you dismiss it
 - Add tags to tell transcripts apart. Relay completes them from the tags still in use, and they never go into what you copy or save. Don't use a client's name
 - The copy button names the session it copies by the time it began
 - Only one copy of Relay can be open at a time. If you open a second, it says so
-- Relay now comes as a disk image: open it, drag Soapcap Relay into Applications and choose **Replace** if you have an earlier version. It tells you if you opened it without installing it
+- Relay now comes as a disk image. To update, quit Relay, open the image, drag Soapcap Relay into Applications and choose **Replace**. If you open it without installing it, it tells you
 
 ## 0.1 (2026-12-22 – 2026-12-24)
 
