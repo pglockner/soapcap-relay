@@ -79,14 +79,14 @@ def write_layout(volume, app_name):
         store["Applications"]["Iloc"] = APPLICATIONS_AT
 
 
-def detach(mount):
+def detach(device):
     for attempt in range(5):
-        if subprocess.run(["hdiutil", "detach", str(mount)], capture_output=True).returncode == 0:
+        if subprocess.run(["hdiutil", "detach", device], capture_output=True).returncode == 0:
             return
         time.sleep(attempt + 1)  # something is still reading it, Spotlight perhaps
     # Not left mounted, but not trusted either: no image is made.
-    subprocess.run(["hdiutil", "detach", "-force", str(mount)], capture_output=True)
-    sys.exit(f"make-dmg: {mount} would not unmount")
+    subprocess.run(["hdiutil", "detach", "-force", device], capture_output=True)
+    sys.exit(f"make-dmg: {device} would not detach")
 
 
 def main():
@@ -99,7 +99,8 @@ def main():
         sys.exit(f"make-dmg: no background at {background}")
     name = app.stem
     # A second volume of the same name would be mounted under another path, and the background's alias would record it.
-    if os.path.exists(f"/Volumes/{name}"):
+    volume = Path("/Volumes") / name
+    if os.path.lexists(volume):
         sys.exit(f"make-dmg: a volume named {name} is mounted: eject it first")
 
     with tempfile.TemporaryDirectory() as work:
@@ -107,8 +108,15 @@ def main():
         size = sum(f.lstat().st_size for f in app.rglob("*")) // 1_000_000 + 40
         run("hdiutil", "create", "-size", f"{size}m", "-fs", "HFS+", "-volname", name, str(writable))
         attached = plistlib.loads(run("hdiutil", "attach", "-nobrowse", "-noautoopen", "-plist", str(writable)))
-        mount = next(Path(e["mount-point"]) for e in attached["system-entities"] if "mount-point" in e)
+        entities = attached["system-entities"]
+        # The whole disk, /dev/disk9 rather than /dev/disk9s1: there whether or not anything was mounted.
+        device = min((e["dev-entry"] for e in entities), key=len)
         try:
+            # Another volume of the name, mounted since the look above, would have pushed this one aside.
+            mount = next((Path(e["mount-point"]) for e in entities if "mount-point" in e), None)
+            if mount != volume:
+                sys.exit(f"make-dmg: expected the new volume at {volume}, got {mount or 'no mount point'}: "
+                         "eject what is in the way and run again")
             run("ditto", str(app), str(mount / app.name))
             os.symlink("/Applications", mount / "Applications")
             shutil.copyfile(background, mount / ".background.tiff")
@@ -116,7 +124,7 @@ def main():
             shutil.rmtree(mount / ".fseventsd", ignore_errors=True)  # the system's notes on this mount
             os.sync()
         finally:
-            detach(mount)
+            detach(device)
         run("hdiutil", "convert", str(writable), "-format", "ULFO", "-ov", "-o", str(output))
     print(output)
 
