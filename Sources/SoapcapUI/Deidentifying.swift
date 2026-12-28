@@ -19,13 +19,19 @@ enum ModelAvailability: Equatable {
     func deidentify(_ text: String, kind: LabeledText.Kind) async throws -> Deidentified
     /// The same for a session's transcript.
     func transcript(_ text: String) async throws -> DeidentifiedTranscript
+    /// Frees the memory the model takes, once whatever it is reading is done.
+    /// It is loaded again when there is more to read.
+    func letGo()
 }
 
 /// De-identifies with the on-device model, loaded on first use and kept
-/// while it can be used.
+/// until it is let go or can't be used.
 @MainActor final class ModelDeidentifying: Deidentifying {
     private let makeDetector: () -> any PIIDetector
-    private var detector: any PIIDetector
+    /// Nil once it was let go; the next use makes another.
+    private var detector: (any PIIDetector)?
+    /// How many texts it is reading, and whether to let it go after them.
+    private var reading = 0, goesAfterwards = false
     /// Told when the model's files fail their check, so Settings and the
     /// checks screen offer to download them again.
     private let setup: ModelSetup
@@ -41,8 +47,13 @@ enum ModelAvailability: Equatable {
         let availability = Self.availability(setup.state, wasInstalled: setup.wasInstalled)
         // A model removed, gone or faulty isn't kept in memory: the next
         // one is loaded afresh from the files then in place.
-        if availability != .ready { detector = makeDetector() }
+        if availability != .ready { detector = nil }
         return availability
+    }
+
+    func letGo() {
+        goesAfterwards = reading > 0
+        if reading == 0 { detector = nil }
     }
 
     static func availability(_ state: ModelSetup.State, wasInstalled: Bool) -> ModelAvailability {
@@ -62,17 +73,24 @@ enum ModelAvailability: Equatable {
     }
 
     func deidentify(_ text: String, kind: LabeledText.Kind) async throws -> Deidentified {
-        try await noting { try await Deidentifier(detector: detector).deidentify(text, kind: kind) }
+        try await noting { try await Deidentifier(detector: $0).deidentify(text, kind: kind) }
     }
 
     func transcript(_ text: String) async throws -> DeidentifiedTranscript {
-        try await noting { try await Deidentifier(detector: detector).transcript(text) }
+        try await noting { try await Deidentifier(detector: $0).transcript(text) }
     }
 
     /// Passes on to the setup what a failed attempt showed about the files.
-    private func noting<Result: Sendable>(_ work: () async throws -> Result) async throws -> Result {
+    private func noting<Result: Sendable>(_ work: (any PIIDetector) async throws -> Result) async throws -> Result {
+        let detector = detector ?? makeDetector()
+        self.detector = detector
+        reading += 1
+        defer {
+            reading -= 1
+            if goesAfterwards { letGo() }
+        }
         do {
-            return try await work()
+            return try await work(detector)
         } catch let error as ModelCheckError {
             setup.found(error)
             throw error

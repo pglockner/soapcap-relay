@@ -45,6 +45,9 @@ let hello = [Segment(speaker: "Therapist", start: 0, end: 1, id: 1, text: "hi Bo
     private(set) var held: CheckedContinuation<Void, Never>?
 
     func refresh() -> ModelAvailability { availability }
+    /// How often it was let go of.
+    private(set) var letGos = 0
+    func letGo() { letGos += 1 }
 
     func release() {
         holds = false

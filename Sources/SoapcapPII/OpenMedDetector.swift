@@ -36,6 +36,14 @@ public actor OpenMedDetector: PIIDetector {
         self.windows = windows
     }
 
+    /// The runtime keeps the memory the model took for later use, which is
+    /// most of it, until it is told not to.
+    isolated deinit {
+        guard model != nil else { return }
+        model = nil
+        OpenMed.clearRuntimeMemoryCache()
+    }
+
     public func spans(in text: String) async throws -> [Span] {
         let model = try await loaded()
         let windows = windows
@@ -72,6 +80,8 @@ public actor OpenMedDetector: PIIDetector {
         if let model { return model }
         try ModelFiles.verify(in: directory)
         let tokenizer = try await AutoTokenizer.from(modelFolder: directory)
+        // Someone else may have asked meanwhile, and one in memory is enough.
+        if let model { return model }
         let fresh = (try OpenMed(backend: .mlx(modelDirectoryURL: directory), allowNetworkAccess: false), tokenizer)
         model = fresh
         return fresh

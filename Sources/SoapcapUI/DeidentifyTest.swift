@@ -39,6 +39,7 @@ final class DeidentifyTest: ObservableObject {
         guard canStart else { return }
         state = .running
         Task {
+            defer { deidentifying.letGo() }
             do {
                 let result = try await deidentifying.deidentify(Self.sentence, kind: .note)
                 state = Self.passes(result.text) ? .good : .missedName
