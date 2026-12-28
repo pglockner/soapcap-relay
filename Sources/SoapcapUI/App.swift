@@ -42,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let question = NSAlert()
             question.alertStyle = .warning
             (question.messageText, question.informativeText) = Self.question(about: session)
+            question.informativeText += Self.changesLostToo(in: session)
             // Beside a destructive button macOS gives Return to neither; Escape is Cancel's.
             question.addButton(withTitle: "Cancel")
             question.addButton(withTitle: "Quit").hasDestructiveAction = true
@@ -54,6 +55,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 extension AppDelegate {
+    /// Said below the question when it is about more than the latest changes.
+    @MainActor private static func changesLostToo(in session: SessionModel) -> String {
+        let changed = session.recent.unsaved.filter(session.recent.isKeptAsBefore).count
+        guard changed > 0, session.recording != nil || changed < session.recent.unsaved.count else { return "" }
+        return " What you last changed in \(changed == 1 ? "1 other transcript" : "\(changed) other transcripts") is lost too."
+    }
+
     /// What quitting now would lose, in the words of the question.
     @MainActor private static func question(about session: SessionModel) -> (String, String) {
         // Of the others only the latest change would be lost.
