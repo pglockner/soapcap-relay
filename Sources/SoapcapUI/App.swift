@@ -56,11 +56,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 extension AppDelegate {
     /// What quitting now would lose, in the words of the question.
     @MainActor private static func question(about session: SessionModel) -> (String, String) {
-        let unsaved = session.recent.unsaved
+        // Of the others only the latest change would be lost.
+        let changed = session.recent.unsaved.filter(session.recent.isKeptAsBefore)
+        let unsaved = session.recent.unsaved.filter { !session.recent.isKeptAsBefore($0) }
         let transcripts = unsaved.count == 1 ? "1 transcript" : "\(unsaved.count) transcripts"
         if session.recording != nil {
             return ("Quit and lose this recording?", unsaved.isEmpty ? "It isn’t kept yet, and it can’t be got back."
                     : "It isn’t kept yet, and neither \(unsaved.count == 1 ? "is" : "are") \(transcripts). They can’t be got back.")
+        }
+        if unsaved.isEmpty {
+            return ("Quit and lose the latest changes?", "What you last changed in \(changed.count == 1 ? "1 transcript" : "\(changed.count) transcripts") couldn’t be saved on this Mac. The rest is kept.")
         }
         let states = unsaved.map { session.recent.state(of: $0) }
         let why = if states.allSatisfy({ $0 == .removingNames }) {

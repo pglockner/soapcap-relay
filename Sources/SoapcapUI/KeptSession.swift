@@ -39,6 +39,6 @@ struct KeptSession: Identifiable, Equatable {
     var transcript: DeidentifiedTranscript?
     /// Why the last attempt at removing its names failed.
     var problem: String?
-    /// Whether its transcript, as it stands, is on the disk.
+    /// Whether it is on the disk as it stands, tags and hand-off included.
     var isStored = false
 }

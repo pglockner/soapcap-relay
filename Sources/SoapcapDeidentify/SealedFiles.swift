@@ -120,8 +120,6 @@ import os
         return files.filter { $0.pathExtension == Self.ending }.compactMap { UUID(uuidString: $0.deletingPathExtension().lastPathComponent) }
     }
 
-    public func exists(_ id: UUID) -> Bool { FileManager.default.fileExists(atPath: file(id).path) }
-
     /// Whether a file was deleted. One that merely can't be seen, since the
     /// folder can't be read just now, wasn't.
     public func isGone(_ id: UUID) -> Bool {
