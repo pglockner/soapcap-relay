@@ -59,6 +59,17 @@ import XCTest
         after.add(try await session())
         await waitFor("the new one to be kept", timeout: 2) { after.unsaved.isEmpty }
     }
+
+    /// The reasons a check can't bring about, and none where there is no
+    /// plain one, instead of macOS's sentence with the file's name.
+    func testWhySavingFailedIsPlainOrLeftOut() {
+        func reason(_ code: CocoaError.Code) -> String {
+            RecentSessions.reason(CocoaError(code, userInfo: [NSLocalizedDescriptionKey: "“D1857ED2.sealed” couldn’t be saved."]))
+        }
+        XCTAssertEqual(reason(.fileWriteOutOfSpace), " The disk is full.")
+        XCTAssertEqual(reason(.fileWriteVolumeReadOnly), " The disk can only be read.")
+        XCTAssertEqual(reason(.fileWriteUnknown), "")
+    }
 }
 
 private final class Keys: KeyStore, @unchecked Sendable {

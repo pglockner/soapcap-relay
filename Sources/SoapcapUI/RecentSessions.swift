@@ -366,7 +366,7 @@ import SoapcapDeidentify
             change(id) { $0.onDisk = .asItStands }
             if session.onDisk == .nothingYet { excess(with: 0).forEach { delete($0.id) } }
         } catch {
-            writeError = error is SealedFiles.Problem ? "The folder can't be kept out of backups." : error.localizedDescription
+            writeError = Self.reason(error)
             if session.onDisk == .tooMuch, (try? files.delete(id)) != nil { change(id) { $0.onDisk = .deleted } }
         }
         tell()
@@ -379,7 +379,19 @@ import SoapcapDeidentify
             undeleted.remove(id); damaged.remove(id); newer.remove(id)
         } catch {
             undeleted.insert(id)
-            writeError = error.localizedDescription
+            writeError = Self.reason(error)
+        }
+    }
+
+    /// Why something couldn't be saved or deleted, if there is a plain reason.
+    /// macOS's own sentence names the file, which says nothing to anyone.
+    static func reason(_ error: any Error) -> String {
+        switch error {
+        case SealedFiles.Problem.notLeftOutOfBackups: " The folder can't be kept out of backups."
+        case CocoaError.fileWriteNoPermission: " Relay doesn't have permission to change the folder they are in."
+        case CocoaError.fileWriteOutOfSpace: " The disk is full."
+        case CocoaError.fileWriteVolumeReadOnly: " The disk can only be read."
+        default: ""
         }
     }
 
@@ -435,7 +447,7 @@ import SoapcapDeidentify
         }
         let wasNotWritten = isWaiting && notices.contains { $0.kind == .notWritten }
         if !isUnreadable, !undeleted.isEmpty || files.lock == .open && !unwritten.isEmpty || wasNotWritten {
-            all.append(Notice(kind: .notWritten, text: "Relay can't save or delete transcripts on this Mac just now, and keeps trying. Any not saved are lost when you quit. \(writeError)", fix: "Try again"))
+            all.append(Notice(kind: .notWritten, text: "Relay can't save or delete transcripts on this Mac just now, and keeps trying. Any not saved are lost when you quit.\(writeError)", fix: "Try again"))
         }
         if !damaged.isEmpty {
             all.append(Notice(kind: .damaged, text: "\(count(damaged.count, "is damaged and", "are damaged and")) can't be opened.", fix: "Remove"))
