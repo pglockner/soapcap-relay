@@ -46,6 +46,22 @@ final class SessionModelTests: XCTestCase {
         await waitFor("the transcript, de-identified") { m.phase == .transcript && m.removal != nil }
     }
 
+    /// From Hand off, straight to the next one, which can't start.
+    func testTheBarIsOnRecordAsTheNextSessionStartsOrFailsTo() async throws {
+        var captures = [FakeCapture(hello), FakeCapture(startError: CaptureError.microphoneDenied)]
+        let setup = ModelSetup(download: { _ in }, verify: {}, presence: { .complete }, defaults: MemoryDefaults(), delete: {})
+        let m = SessionModel(pasteboard: scratch, makeCapture: { captures.removeFirst() }, settings: settings, deidentifying: deidentifier, setup: setup, checks: { [] })
+        m.start()
+        await waitFor("recording") { m.phase == .recording }
+        m.stop()
+        await deidentifying(m)
+        m.go(to: .handoff)
+        m.start()
+        XCTAssertEqual(m.stage, .record)
+        await waitFor("the error") { if case .error = m.phase { true } else { false } }
+        XCTAssertEqual(m.stage, .record)
+    }
+
     // MARK: pure logic
 
     func testAnInProgressLineIsReplacedUntilItIsFinal() {

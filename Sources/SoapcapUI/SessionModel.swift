@@ -235,6 +235,7 @@ final class SessionModel: ObservableObject {
     func start() {
         guard canStart else { return }
         leave()
+        stage = .record
         phase = .working("Starting…")
         let recording = Recording(capture: makeCapture(), mic: settings.micLabel, system: settings.systemLabel, now: now)
         self.recording = recording
