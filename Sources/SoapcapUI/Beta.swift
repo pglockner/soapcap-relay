@@ -44,7 +44,7 @@ enum Beta {
     static let points: [(symbol: String, text: String)] = [
         ("hammer", "This is pre-release software, for testing. Expect rough edges, and use Help › Report a Problem when something goes wrong."),
         ("doc.text.magnifyingglass", "Read each transcript before you hand it off. De-identifying is best effort and can miss a name or a detail. What goes in the record is your responsibility."),
-        ("lock", "Nothing from a session leaves this Mac until you hand it off, and nothing is saved unless you ask."),
+        ("lock", "Nothing from a session leaves this Mac until you hand it off. Audio is never saved. Recent transcripts are kept here, encrypted, with names removed (best effort), for up to 7 days. One due while Relay is closed is deleted when you next open it."),
     ]
 }
 
