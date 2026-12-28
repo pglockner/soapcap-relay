@@ -226,8 +226,10 @@ import XCTest
         XCTAssertEqual(desk.drawer.files.count, 1)
     }
 
-    private func refuseNewFiles(_ refuse: Bool, _ desk: Desk) throws {
-        let chmod = try Process.run(URL(filePath: "/bin/chmod"), arguments: [refuse ? "+a" : "-a", "everyone deny add_file", desk.drawer.folder.path])
+    private func refuseNewFiles(_ refuse: Bool, _ desk: Desk) throws { try deny("add_file", refuse, desk) }
+
+    private func deny(_ right: String, _ deny: Bool, _ desk: Desk) throws {
+        let chmod = try Process.run(URL(filePath: "/bin/chmod"), arguments: [deny ? "+a" : "-a", "everyone deny \(right)", desk.drawer.folder.path])
         chmod.waitUntilExit()
         XCTAssertEqual(chmod.terminationStatus, 0)
     }
@@ -247,6 +249,12 @@ import XCTest
         m.recent.sweep()
         XCTAssertEqual(desk.drawer.files.count, 1)
         XCTAssertFalse(m.wouldLoseSession)
+    }
+
+    func testI2_nobodyElseOnThisMacCanLookIntoTheFolder() async throws {
+        let desk = Desk()
+        await desk.sessions(1)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: desk.drawer.folder.path)[.posixPermissions] as? Int, 0o700)
     }
 
     func testI2_openedAgainItIsAsItWasLeftButForUndo() async throws {
@@ -431,6 +439,26 @@ import XCTest
         XCTAssertEqual(m.recent.sessions.filter(\.isStored).count, 15)
     }
 
+    /// Only a transcript that was never on the disk makes one more.
+    func testI4_writingOneAgainMakesNoRoom() async throws {
+        let desk = Desk()
+        await desk.sessions(16)
+        let m = desk.model!, oldest = m.recent.sessions[15].id, newest = m.recent.sessions[0].id
+        handOff(oldest, desk)
+        try refuseNewFiles(true, desk)
+        m.open(newest)
+        m.removal?.type("Sam"); m.removal?.remove()
+        m.newSession()
+        try refuseNewFiles(false, desk)
+        m.recent.sweep()
+        await desk.isKept()
+        XCTAssertEqual(m.recent.sessions.count, 16)
+        XCTAssertTrue(ids(desk).contains(oldest), "it went though no new transcript was saved")
+        await desk.another()
+        await desk.isKept()
+        XCTAssertFalse(ids(desk).contains(oldest), "and with a new one it still goes")
+    }
+
     // MARK: I5: one day after its hand-off
 
     func testI5_theSettingIsOffAtFirstAndThenTakesThemADayAfterTheLastHandOff() async throws {
@@ -559,6 +587,127 @@ import XCTest
         XCTAssertEqual(desk.drawer.keys.current, key)
     }
 
+    /// One question, one answer: also for a session that was waiting for the
+    /// key while macOS asked, and for a second click on the button.
+    func testI7_onceRefusedTheKeychainIsNotAskedAgainUntilTheButtonIsPressed() async throws {
+        let desk = Desk(), keys = desk.drawer.keys
+        await desk.sessions(1)
+        keys.fail(with: .refused("The person said no."))
+        keys.hold(true)
+        let looks = keys.looks
+        let opening = Task { await desk.reopen() }
+        await waitUntil("macOS to ask") { keys.looks == looks + 1 }
+        for _ in 0..<2 { await desk.another() }
+        await waitUntil("the names to be out") { desk.model.recent.sessions.count == 2 && desk.model.recent.sessions.allSatisfy { $0.transcript != nil } }
+        await pause()
+        keys.hold(false)
+        await opening.value
+        await pause()
+        desk.model.recent.sweep()
+        await desk.another()
+        await waitUntil("the names to be out") { desk.model.removal != nil }
+        await pause()
+        XCTAssertEqual(keys.looks, looks + 1, "macOS asks again after a no")
+        XCTAssertEqual(kinds(desk), [.refused])
+
+        keys.hold(true)
+        let clicks = (0..<2).map { _ in Task { await desk.model.recent.fix(.refused) } }
+        await waitUntil("macOS to ask") { keys.looks > looks + 1 }
+        await pause()
+        keys.hold(false)
+        for click in clicks { await click.value }
+        XCTAssertEqual(keys.looks, looks + 2, "a second click asks a second time")
+
+        keys.fail(with: nil)
+        await desk.model.recent.fix(.refused)
+        await desk.isKept()
+        XCTAssertEqual(desk.drawer.files.count, 4)
+    }
+
+    /// A folder that can't be looked into isn't an empty one.
+    func testI7_aFolderThatCannotBeReadIsNotTakenForAnEmptyOne() async throws {
+        func close(_ desk: Desk, _ closed: Bool) throws {
+            try FileManager.default.setAttributes([.posixPermissions: closed ? 0 : 0o700], ofItemAtPath: desk.drawer.folder.path)
+        }
+        for (what, lose) in [("the key gone", { try $0.deleteKey() }), ("a useless key", { $0.fail(with: .useless) }), ("the key there", { _ in })] as [(String, (FakeKeys) throws -> Void)] {
+            let desk = Desk()
+            await desk.sessions(1)
+            let old = ids(desk)
+            try lose(desk.drawer.keys)
+            try close(desk, true)
+            await desk.reopen()
+            let m = desk.model!
+            XCTAssertFalse(m.recent.notices.isEmpty, "\(what): it doesn't say so")
+            XCTAssertNotNil(m.recent.notices.first?.fix, what)
+            await desk.another()
+            await waitUntil("its names to be out") { m.removal != nil }
+            m.recent.sweep()
+            await pause()
+            XCTAssertEqual(desk.drawer.keys.made, 1, "\(what): a new key was made while there are files")
+            XCTAssertTrue(m.wouldLoseSession, what)
+            // It comes right by itself, at the minute's look.
+            try close(desk, false)
+            m.recent.sweep()
+            if what == "the key there" {
+                await waitUntil("\(what): both to be kept") { m.recent.sessions.count == 2 && m.recent.unsaved.isEmpty }
+                XCTAssertTrue(old.isSubset(of: ids(desk)), "\(what): the earlier one doesn't come back")
+                XCTAssertEqual(kinds(desk), [], what)
+            } else {
+                await waitUntil("\(what): it to say so") { self.kinds(desk) == [.keyGone] }
+                XCTAssertEqual(desk.drawer.files.count, 1, what)
+            }
+            XCTAssertEqual(desk.drawer.keys.made, 1, what)
+        }
+
+        // And while Relay runs, what was said of the files still holds.
+        for keyIsGone in [false, true] {
+            let desk = Desk()
+            await desk.sessions(1)
+            for text in ["Soapcap Relay transcript 1\nbroken", "Soapcap Relay transcript 2\nwho knows"] {
+                try Data(text.utf8).write(to: desk.drawer.folder.appending(path: "\(UUID().uuidString).sealed"))
+            }
+            if keyIsGone { try desk.drawer.keys.deleteKey() }
+            await desk.reopen()
+            let said = kinds(desk), wanted: [RecentSessions.Notice.Kind] = keyIsGone ? [.keyGone, .newer] : [.damaged, .newer]
+            XCTAssertEqual(said, wanted)
+            try close(desk, true)
+            desk.model.recent.sweep()
+            await pause()
+            XCTAssertTrue(Set(kinds(desk)).isSuperset(of: said), "it says no more of \(said), only \(kinds(desk))")
+            try close(desk, false)
+            desk.model.recent.sweep()
+            await waitUntil("it to say what it said") { self.kinds(desk) == said }
+            XCTAssertEqual(desk.drawer.files.count, 3)
+        }
+    }
+
+    /// What was added is lost if it can't be written, so Quit asks. But the
+    /// file is still good, and stays.
+    func testI7_aTagOrAHandOffThatCannotBeWrittenIsAskedAboutAndCostsNoFile() async throws {
+        for what in ["a tag", "a hand-off"] {
+            let desk = Desk()
+            await desk.sessions(1)
+            let m = desk.model!, id = m.recent.sessions[0].id, file = try XCTUnwrap(desk.drawer.files.first), before = try Data(contentsOf: file)
+            try refuseNewFiles(true, desk)
+            if what == "a tag" { m.recent.addTag("Intake", to: id) } else { handOff(id, desk) }
+            XCTAssertEqual(try? Data(contentsOf: file), before, "\(what): the file is gone, and with it the transcript")
+            XCTAssertEqual(kinds(desk), [.notWritten], what)
+            XCTAssertEqual(m.recent.unsaved.map(\.id), [id], what)
+            let watch = QuitWatch(yes: false)
+            AppDelegate.session = m
+            XCTAssertEqual(AppDelegate().applicationShouldTerminate(.shared), .terminateCancel, "\(what): quitting doesn't ask")
+            AppDelegate.session = nil
+            watch.stop()
+            XCTAssertFalse(watch.questions.joined().contains("lose 1 transcript"), "\(what): the transcript itself isn't lost: \(watch.questions)")
+            try refuseNewFiles(false, desk)
+            m.recent.sweep()
+            XCTAssertFalse(m.wouldLoseSession, what)
+            let details = m.recent.sessions.map(\.details)
+            await desk.reopen()
+            XCTAssertEqual(desk.model.recent.sessions.map(\.details), details, what)
+        }
+    }
+
     func testI7_withoutTheirKeyTheFilesStayUntilRemovingThemIsChosen() async throws {
         for (what, lose) in [("gone", { try $0.deleteKey() }), ("no longer works", { $0.fail(with: .useless) })] as [(String, (FakeKeys) throws -> Void)] {
             let desk = Desk()
@@ -593,6 +742,8 @@ import XCTest
         var changed = sound
         changed[changed.count - 20] ^= 1
         for (what, bytes) in [("a byte changed", changed), ("cut short", sound.prefix(sound.count / 2)), ("empty", Data()), ("something else", Data("a shopping list".utf8)),
+                              ("another number in the first line", Data("Soapcap Relay transcript 0\n".utf8) + sound.dropFirst(27)),
+                              ("the first line written another way", Data("Soapcap Relay transcript 01\n".utf8) + sound.dropFirst(27)),
                               // One session's words mustn't come up as another's.
                               ("another's in its place", other)] {
             try sound.write(to: whole.drawer.files[0])
@@ -626,6 +777,26 @@ import XCTest
         desk.model.recent.sweep()
         XCTAssertEqual(desk.drawer.files.map(\.lastPathComponent), [file.lastPathComponent], "only the other is due")
         XCTAssertEqual(try Data(contentsOf: file), newer)
+    }
+
+    /// Also when the key is gone, and removing the files that needed it is chosen.
+    func testI7_aNewerRelaysFileStaysWhenTheKeyIsGone() async throws {
+        let desk = Desk()
+        await desk.sessions(2)
+        let file = desk.drawer.folder.appending(path: "\(UUID().uuidString).sealed"), newer = Data("Soapcap Relay transcript 2\nwho knows".utf8)
+        try newer.write(to: file)
+        try desk.drawer.keys.deleteKey()
+        await desk.reopen()
+        XCTAssertEqual(kinds(desk), [.keyGone, .newer])
+        let said = desk.model.recent.notices.first?.text ?? ""
+        XCTAssertTrue(said.contains("2 transcripts"), "it counts the newer one: \(said)")
+        await desk.model.recent.fix(.keyGone)
+        XCTAssertEqual(desk.drawer.files.map(\.lastPathComponent), [file.lastPathComponent])
+        XCTAssertEqual(try? Data(contentsOf: file), newer)
+        XCTAssertEqual(kinds(desk), [.newer])
+        await desk.another()
+        await desk.isKept()
+        XCTAssertEqual(try? Data(contentsOf: file), newer)
     }
 
     func testI7_aDiskThatCannotBeWrittenToIsSaidAndTriedAgain() async throws {
@@ -722,34 +893,69 @@ import XCTest
         XCTAssertEqual(try isLeftOut(), true)
     }
 
+    func testI9_whatCannotBeLeftOutOfBackupsIsNotWritten() async throws {
+        let desk = Desk()
+        try FileManager.default.createDirectory(at: desk.drawer.folder, withIntermediateDirectories: true)
+        try deny("writeextattr", true, desk)
+        await desk.another()
+        await waitUntil("its names to be out") { desk.model.removal != nil }
+        await waitUntil("it to say so") { self.kinds(desk) == [.notWritten] }
+        XCTAssertEqual(desk.drawer.files, [], "a backup would have it")
+        XCTAssertTrue(desk.model.wouldLoseSession)
+        try deny("writeextattr", false, desk)
+        desk.model.recent.sweep()
+        await desk.isKept()
+    }
+
     // MARK: I10: the model's memory
 
     private final class Loaded: PIIDetector, @unchecked Sendable {
         nonisolated(unsafe) static var alive = 0
         nonisolated(unsafe) static var used = 0
+        /// While held, a text it was given isn't done.
+        nonisolated(unsafe) static var isHeld = false
         private var isLoaded = false
         func spans(in text: String) async throws -> [Span] {
             if !isLoaded { isLoaded = true; Self.used += 1; Self.alive += 1 }
-            try await Task.sleep(nanoseconds: 50_000_000)
+            repeat { try await Task.sleep(nanoseconds: 5_000_000) } while Self.isHeld
             return []
         }
         deinit { if isLoaded { Self.alive -= 1 } }
     }
 
     func testI10_theModelIsLetGoOnceNothingWaitsForIt() async {
-        Loaded.alive = 0; Loaded.used = 0
+        Loaded.alive = 0; Loaded.used = 0; Loaded.isHeld = true
         let desk = Desk(detector: { Loaded() })
         for _ in 0..<3 { await desk.another() }
-        XCTAssertEqual(Loaded.alive, 1, "nothing was loaded, so this shows nothing")
+        await waitUntil("the model to be in use") { Loaded.alive == 1 }
+        XCTAssertEqual(desk.model.recent.sessions.map { desk.model.recent.state(of: $0) }, Array(repeating: .removingNames, count: 3))
+        Loaded.isHeld = false
         await desk.isKept()
         await waitUntil("the model to be let go") { Loaded.alive == 0 }
-        XCTAssertLessThanOrEqual(Loaded.used, 2, "it is loaded again for every session that waits")
+        XCTAssertEqual(Loaded.used, 1, "it is loaded again though a session waits")
         // Trying it in Settings leaves nothing behind either.
         let used = Loaded.used
         desk.model.deidentifyTest.start()
         await waitUntil("the test to have ended") { desk.model.deidentifyTest.state != .running }
         XCTAssertEqual(Loaded.used, used + 1)
         await waitUntil("the model to be let go after a test") { Loaded.alive == 0 }
+    }
+
+    /// With the real model: most of its memory is the runtime's, which keeps
+    /// it when the model goes, unless it is told not to.
+    func testI10_theRealModelsMemoryComesBack() async throws {
+        try XCTSkipUnless(ModelFiles.isReady(), "the de-identification model isn't installed")
+        func megabytes() -> Int {
+            var info = task_vm_info_data_t(), size = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+            _ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(size)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &size) } }
+            return Int(info.phys_footprint) / 1_000_000
+        }
+        let desk = Desk(detector: { OpenMedDetector() }), before = megabytes()
+        var most = 0
+        await desk.another((0..<60).map { "\($0 % 2 == 0 ? "Therapist" : "Client"): On day \($0) we went for a walk by the river, and it was colder than I had thought it would be." })
+        await waitUntil("the names to be out", timeout: 60) { most = max(most, megabytes()); return desk.model.removal != nil }
+        XCTAssertGreaterThan(most - before, 300, "the model wasn't in memory, so this shows nothing")
+        await waitUntil("the memory to come back", timeout: 10) { megabytes() - before < (most - before) / 2 }
     }
 
     // MARK: I11: tags
@@ -877,6 +1083,20 @@ import XCTest
         XCTAssertEqual(desk.drawer.files, [], "a transcript was written after everything was removed")
         XCTAssertEqual(desk.drawer.keys.made, made, "a key was made after it was deleted")
         XCTAssertFalse(desk.model.wouldLoseSession, "quitting asks a second time")
+    }
+
+    /// macOS may still have its question on the screen.
+    func testI12_noKeyIsMadeAfterTheKeyWasDeleted() async throws {
+        let desk = Desk(), keys = desk.drawer.keys
+        keys.hold(true)
+        await desk.another()
+        await waitUntil("macOS to ask") { keys.looks == 1 }
+        desk.model.endEverything()
+        try keys.deleteKey()
+        keys.hold(false)
+        await pause(0.3)
+        XCTAssertNil(keys.current, "a key is left behind")
+        XCTAssertEqual(desk.drawer.files, [])
     }
 
     func testI12_aKeyThatWillNotGoKeepsNothingElse() throws {

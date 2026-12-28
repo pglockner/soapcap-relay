@@ -19,7 +19,7 @@ the one `SOAPCAP_DEIDENTIFY_MODEL` names, and say SKIP when there is none.
 `--notes` stops unless `RELAY_NOTES_MODEL` names the model to write with.
 
 **The checks are fixed.** `check.sh`, `Checks/` and `Tests/RelayTests/` are as
-they are at the tag `checks-v14`, and a run says so, and fails, when they
+they are at the tag `checks-v15`, and a run says so, and fails, when they
 aren't. When one looks wrong, write down why and leave it. The tests call the
 app by the names they were given (`Removal`, `DeidentifiedTranscript`,
 `HandoffText`, `SessionModel.handoffText`, `Launcher`, `AppDelegate.session`,
@@ -65,7 +65,7 @@ window is counted instead, and the clipboard and settings are stand-ins.
 | D2 | The text equals the saved examples; the length is the session's; No prompt is the transcript and nothing else, and is remembered |
 | D3 | A silent side, either one, is warned of and told to the AI; with No prompt it is only warned of |
 | D4 | On a test clipboard: marked private, and for this Mac only, with a prompt or without |
-| D5 | Cleared on request, on deleting its transcript, on Quit and when a word of it is removed or put back, unless something else was copied since; left alone when the transcript is left, the next session starts or another transcript changes; Clear clipboard stays whichever format is chosen; the app is given the session it clears for |
+| D5 | Cleared on request, on deleting its transcript, by hand or by a limit, on Quit and when a word of it is removed or put back, unless something else was copied since; left alone when the transcript is left, the next session starts or another transcript changes; Clear clipboard stays whichever format is chosen; the app is given the session it clears for |
 | D6 | With stand-ins: the app if installed, else the website, nothing added to the address; Copy only opens nothing. With two sessions, the button that copies names the one that is open, and copies that one |
 | D7 | Asked once for each service, remembered; the reminder stays |
 | D8 | The file is the text; a failed save says so; no second way to save |
@@ -84,17 +84,17 @@ window is counted instead, and the clipboard and settings are stand-ins.
 | H1 | In the running app: the Window menu has “Soapcap Relay” with Command-0, no menu has a new window, Command-W is there; closed on four screens, the window comes back by the menu, the Dock icon and the clock's menu, with the same session, screen and clipboard; Quit asks with it closed. A recording goes on without it |
 | H2 | A plain build, and one with `RELAY_TEST_SESSIONS=0`, holds no made-up session; a trial build holds all nine, and “Names to catch” has what it is for. In the running app the Test menu lists them by name and length, only from the Ready screen, and one chosen is de-identified by the real model; without them there is no such menu. `notarize.sh` refuses a trial build and sends a plain one. Nothing opens a file of the user's own |
 | I1 | The next session starts from the last one's transcript while its names are still being removed, and that changes nothing on its screen; two calls are never heard at once; both sides end before either is transcribed; names are removed one session at a time, in order |
-| I2 | The file, opened with the key the checks hold, has the transcript and its details and nothing else: no name that was replaced, no word removed by hand; nothing in it can be read without the key, and its name says nothing. Written once the names are out, and again at each removal, Undo and tag. After a new launch it is as it was left, but for Undo, and the next removal takes a new number |
+| I2 | The file, opened with the key the checks hold, has the transcript and its details and nothing else: no name that was replaced, no word removed by hand; nothing in it can be read without the key, and its name says nothing. Written once the names are out, and again at each removal, Undo and tag. Only this account can look into the folder. After a new launch it is as it was left, but for Undo, and the next removal takes a new number |
 | I3 | To the second, seven days after Stop: at launch, while running and on waking, handed off or not. The open one goes when it is left. Files that can't be opened go by when they were written |
-| I4 | Over fifteen, saving a new one takes the oldest that were handed off, down to fifteen, passing over the open one; a hand-off takes none; one still waiting never goes; one with its names in doesn't count |
+| I4 | Over fifteen, saving a new one takes the oldest that were handed off, down to fifteen, passing over the open one; a hand-off takes none, and neither does writing one again; one still waiting never goes; one with its names in doesn't count |
 | I5 | Off at first; on, a day after the last copy or save, and never past the seven days |
 | I6 | One that failed or waits for the model is nowhere on the disk, can be read and tried again, can't be handed off, and holds up no other |
-| I7 | A locked keychain, a key that is gone or useless, five kinds of damaged file, a newer Relay's file, a folder that can't be written to, two copies at once: what each says, that nothing is lost or deleted unasked, that no new key is made while old files need the old one, and that each is put right |
+| I7 | A locked keychain, which is asked once and then not until the button is pressed; a folder that can't be looked into, which isn't an empty one; a tag or a hand-off that can't be written, which Quit asks about and which costs no file; a key that is gone or useless, seven kinds of damaged file, a newer Relay's file, also when the key is gone, a folder that can't be written to, two copies at once: what each says, that nothing is lost or deleted unasked, that no new key is made while old files need the old one, and that each is put right |
 | I8 | While recording, paused or transcribing none can be opened, and none stays open |
-| I9 | The folder is marked to be left out of backups before each write |
-| I10 | The model is let go when the last session is done, not between two, and after a test from Settings |
+| I9 | The folder is marked to be left out of backups before each write, and nothing is written where it can't be |
+| I10 | The model is let go when the last session is done, not between two, and after a test from Settings; with the real model, its memory comes back |
 | I11 | Trimmed, short, one spelling whatever the capitals; none ready-made; completed from those in use, in order, at most four; once in no transcript, in no file or setting either; never in a copy, a saved file, a file's name or the settings |
-| I12 | The key goes before the files, and the files even when the key won't; what was still being done leaves nothing behind; Quit doesn't ask again |
+| I12 | The key goes before the files, and the files even when the key won't; what was still being done leaves nothing behind, nor does a question about the key that was still open; Quit doesn't ask again |
 | I13 | A session given no place keeps nothing on the disk; the keychain isn't asked before there is something to keep. In the source, only `App.swift` names the real keychain and folder, what keeps transcripts reads no clock, folder or settings of its own, and no test names the real ones. Relay's real folder is the same after the run |
 
 ## What no check covers

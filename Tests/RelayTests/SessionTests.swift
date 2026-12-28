@@ -665,6 +665,28 @@ import XCTest
         }
     }
 
+    func testD5_aDeletionByALimitClearsTheClipboardToo() async throws {
+        for limit in ["seven days", "one day after its hand-off", "more than fifteen"] {
+            let desk = Desk()
+            await desk.sessions(limit == "more than fifteen" ? 15 : 1)
+            let m = desk.model!, id = try XCTUnwrap(m.recent.sessions.last?.id)
+            m.open(id)
+            m.go(to: .handoff)
+            m.service = .copyOnly
+            m.handOff()
+            XCTAssertNotEqual(desk.clipboardText, "", "\(limit): nothing was copied, so this shows nothing")
+            m.newSession()
+            switch limit {
+            case "seven days": desk.now += 7 * 86_400
+            case "one day after its hand-off": desk.defaults.set(true as Any?, forKey: SessionSettings.Key.deletesHandedOff); desk.now += 86_400
+            default: await desk.another(); await desk.isKept()
+            }
+            m.recent.sweep()
+            XCTAssertFalse(m.recent.sessions.contains { $0.id == id }, "\(limit): it is still there")
+            XCTAssertEqual(desk.clipboardText, "", "\(limit): its copy is still on the clipboard")
+        }
+    }
+
     /// Takes a word out as a person does; the bar asks and Remove answers.
     private func remove(_ word: String, on screen: Screen, of desk: Desk, line: UInt = #line) async {
         desk.model.go(to: .transcript)
