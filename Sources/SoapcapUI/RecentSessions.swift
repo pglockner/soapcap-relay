@@ -25,7 +25,8 @@ import SoapcapDeidentify
     /// Over this many, saving a new one takes the oldest handed off.
     nonisolated static let limit = 15
     nonisolated static let tagLength = 24
-    nonisolated static let readyTags = ["Intake", "Follow-up", "Couples", "Family", "Urgent"]
+    /// How many tags are offered to complete what is typed.
+    nonisolated static let mostMatches = 4
 
     @Published private(set) var sessions: [KeptSession] = []
     @Published private(set) var notices: [Notice] = []
@@ -198,32 +199,56 @@ import SoapcapDeidentify
         write(id)
     }
 
-    /// Adds a tag as it was typed or picked. One that is in use already, in
+    /// Adds a tag as it was typed or completed. One that is in use already, in
     /// whatever capitals, is used as it is written there.
     func addTag(_ typed: String, to id: UUID) {
-        let words = typed.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        let short = String(words.prefix(Self.tagLength)).trimmingCharacters(in: .whitespaces)
+        let short = String(Self.tidy(typed).prefix(Self.tagLength)).trimmingCharacters(in: .whitespaces)
         guard !short.isEmpty, let session = self[id], !session.details.tags.contains(where: { Self.same($0, short) }) else { return }
-        let tag = (tagsInUse + Self.readyTags).first { Self.same($0, short) } ?? short
+        let tag = tagsInUse.first { Self.same($0, short) } ?? short
         change(id) { $0.details.tags.append(tag) }
         write(id)
     }
 
+    /// Takes a tag off. Like a word that was removed, it mustn't stay in a
+    /// file that can't be written again.
     func removeTag(_ tag: String, from id: UUID) {
         guard self[id]?.details.tags.contains(where: { Self.same($0, tag) }) == true else { return }
-        change(id) { $0.details.tags.removeAll { Self.same($0, tag) } }
+        change(id) { $0.details.tags.removeAll { Self.same($0, tag) }; $0.isStored = false }
         write(id)
     }
 
-    /// What to suggest for a session: the ready-made tags, then those of
-    /// transcripts still kept, without its own. Worked out each time, so that
-    /// a tag is forgotten with the last transcript that has it.
-    func tagsOffered(for id: UUID) -> [String] {
-        let own = self[id]?.details.tags ?? []
-        return (Self.readyTags + tagsInUse).reduce(into: []) { offered, tag in
-            if !(own + offered).contains(where: { Self.same($0, tag) }) { offered.append(tag) }
+    /// What the letters typed so far may be going to be: the tags of
+    /// transcripts still kept that start with them, then those in which a
+    /// later word does, the most used first. Its own are left out. Worked out
+    /// each time, so that a tag is forgotten with the last transcript that has it.
+    func tagMatches(_ typed: String, for id: UUID) -> [String] {
+        let typed = Self.tidy(typed), own = self[id]?.details.tags ?? []
+        guard !typed.isEmpty else { return [] }
+        var found: [(tag: String, atStart: Bool, uses: Int)] = []
+        for tag in tagsInUse where !own.contains(where: { Self.same($0, tag) }) {
+            if let i = found.firstIndex(where: { Self.same($0.tag, tag) }) {
+                found[i].uses += 1
+            } else if let place = Self.wordStarts(tag).first(where: { Self.starts(tag[$0...], with: typed) }) {
+                found.append((tag, place == tag.startIndex, 1))
+            }
         }
+        return found.sorted {
+            if $0.atStart != $1.atStart { return $0.atStart }
+            return $0.uses != $1.uses ? $0.uses > $1.uses : $0.tag.localizedStandardCompare($1.tag) == .orderedAscending
+        }.prefix(Self.mostMatches).map(\.tag)
     }
+
+    /// Where each word begins, also one after a hyphen.
+    private static func wordStarts(_ tag: String) -> [String.Index] {
+        tag.indices.filter { $0 == tag.startIndex || (tag[$0].isLetter || tag[$0].isNumber) && " -/".contains(tag[tag.index(before: $0)]) }
+    }
+
+    private static func starts(_ text: Substring, with typed: String) -> Bool {
+        text.range(of: typed, options: [.anchored, .caseInsensitive, .diacriticInsensitive]) != nil
+    }
+
+    /// Without spaces around it, and one between words.
+    private static func tidy(_ typed: String) -> String { typed.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
 
     private var tagsInUse: [String] { sessions.flatMap(\.details.tags) }
 
@@ -295,8 +320,8 @@ import SoapcapDeidentify
     }
 
     /// Writes a session down as it stands, once its names are out. If its
-    /// file can't be written, an older one that still has a word removed since
-    /// mustn't stay in its place.
+    /// file can't be written, an older one that still has a word or a tag
+    /// removed since mustn't stay in its place.
     private func write(_ id: UUID) {
         guard !hasEnded, let files, let session = self[id], let transcript = session.transcript else { return }
         guard files.lock == .open else {
