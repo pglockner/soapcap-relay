@@ -41,7 +41,7 @@ If one side of the call was silent, the screen says so, and the text asks the AI
 
 ## Recent transcripts
 
-Each session is kept once it has stopped and its names are removed, with its date, time and length. **Recent**, in the bar, lists them. It is closed while a session is being recorded. Each transcript is deleted after 7 days, handed off or not; one due while Relay is closed, when you next open it. Past 15, saving a new one deletes the oldest ones you've handed off, down to 15, except one that's open. One you haven't handed off is never deleted to make room, so there can be more than 15. If names can't be removed, **Try again** is on the entry. Until that works it can't be handed off, and quitting loses it.
+Each session is kept once it has stopped and its names are removed, with its date, time and length. **Recent**, in the bar, lists them. It is closed while a session is being recorded. Each transcript is deleted after 7 days, handed off or not: one that is open then, when you leave it, and one due while Relay is closed, when you next open Relay. Past 15, saving a new one deletes the oldest ones you've handed off, down to 15, except one that's open. One you haven't handed off is never deleted to make room, so there can be more than 15. If names can't be removed, **Try again** is on the entry. Until that works it can't be handed off, and quitting loses it.
 
 **+ Tag** adds a short reminder: type it and press Return. **×** takes it off. Don't use a client's name. As you type, Relay offers tags from the transcripts still under **Recent**, and from nowhere else: once the last one with a tag is deleted, the tag is forgotten. Tags stay in Relay: they aren't in what you copy or save.
 
@@ -50,12 +50,12 @@ Each session is kept once it has stopped and its names are removed, with its dat
 - **Speaker labels**: who your microphone is and who the call is.
 - **Language**: which English to transcribe in. Relay transcribes in English only, because de-identifying has only been tested in English.
 - **Echo cancellation**: keeps the call, played by the Mac's own speakers, out of your side.
-- **Delete transcripts one day after hand-off** (off at first): a transcript you've copied or saved is deleted a day later, or when you next open Relay. The one that is open stays until you leave it. Check your note first: Relay can't tell whether it came out right.
+- **Delete transcripts one day after hand-off** (off at first): a transcript you've copied or saved is deleted a day later. If Relay is closed then, it goes when you next open Relay. The one that is open stays until you leave it. Check your note first: Relay can't tell whether it came out right.
 - **De-identification**: download, test or remove the model.
 
 ## Privacy
 
-- Audio is never saved. Once a session's names are removed (best effort), Relay keeps its transcript and tags on this Mac, encrypted, under **Recent**, for up to 7 days. One due while Relay is closed is deleted when you next open it. One whose names couldn't be removed is never written to disk, and is gone when you quit.
+- Audio is never saved. Once a session's names are removed (best effort), Relay keeps its transcript and tags on this Mac, encrypted, under **Recent**. Each is deleted after 7 days: one that is open then, when you leave it, and one due while Relay is closed, when you next open Relay. One whose names couldn't be removed is never written to disk, and is gone when you quit.
 - Over 15, saving a new transcript deletes the oldest ones you've handed off. One you haven't handed off is never deleted to make room.
 - Kept transcripts are left out of Time Machine, and their key works on this Mac only. They can't be opened on another Mac, so hand them off before you move to a new one.
 - Nothing from a session leaves this Mac until you hand it off. The app downloads the de-identification model, from huggingface.co, and macOS fetches Apple's speech model if it lacks it.

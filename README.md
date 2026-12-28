@@ -65,17 +65,19 @@ from a session.
 ## Privacy
 
 - Audio is never written to disk. Relay keeps recent transcripts on this Mac,
-  encrypted, with names removed (best effort) and any tags you added, each for up
-  to 7 days. Ones you've handed off can go sooner. One due while Relay is closed
-  is deleted when you next open it.
+  encrypted, with names removed (best effort) and any tags you added. Each is
+  deleted after 7 days: one that is open then, when you leave it, and one due
+  while Relay is closed, when you next open Relay. Ones you've handed off can go
+  sooner.
 - The kept transcripts are left out of Time Machine. Their key is in the login
   keychain, which is backed up, but the key works on this Mac only.
 - **Save as text…** also writes a file you choose, which Relay never deletes.
 - Nothing from a session leaves the Mac until you hand it off. The app
   downloads the de-identification model, from huggingface.co, checked against
   pinned checksums, and macOS fetches Apple's speech model if it lacks it.
-- Words you remove are kept in memory, never on disk, and only as long as
-  **Undo** can bring them back.
+- A name the model missed is in the encrypted file until you remove it. The list
+  that **Undo** works from is never on disk, and goes when you leave the
+  transcript.
 
 ## Development
 

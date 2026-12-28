@@ -181,14 +181,15 @@ struct RecentSummary {
 
     /// How long one is kept, said the same way everywhere.
     private var until: String {
-        "Each is deleted \(deletesHandedOff ? "a day after its hand-off, after 7 days at the latest" : "after 7 days"), or when Relay next opens."
+        "Each is deleted \(deletesHandedOff ? "a day after its hand-off, after 7 days at the latest" : "after 7 days"). If Relay is closed then, it goes when Relay next opens."
     }
 
     var emptyWords: String {
         "When a session stops, its transcript is kept here. \(until) Past \(RecentSessions.limit), the oldest handed-off ones go."
     }
 
-    var footer: String { "Names removed, encrypted on this Mac. Audio is never saved. \(until)" }
+    /// True of an entry whose names are still in it too: that one isn't kept.
+    var footer: String { "Kept encrypted on this Mac once names are removed. Audio is never saved. \(until)" }
 }
 
 extension SessionModel {
