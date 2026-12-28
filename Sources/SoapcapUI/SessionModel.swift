@@ -12,7 +12,7 @@ import SwiftUI
 @MainActor
 final class SessionModel: ObservableObject {
     enum Phase: Equatable {
-        case idle, recording, paused, working(String), transcript, handoff, error(String), checks([Check])
+        case idle, recent, recording, paused, working(String), transcript, handoff, error(String), checks([Check])
     }
 
     /// The three steps of a session, as the bar across the window shows them.
@@ -27,7 +27,7 @@ final class SessionModel: ObservableObject {
         didSet {
             deidentifyTest.isBlocked = phase == .recording || phase == .paused
             switch phase {
-            case .idle, .recording, .paused: stage = .record
+            case .idle, .recent, .recording, .paused: stage = .record
             case .transcript: stage = .transcript
             case .handoff: stage = .handoff
             case .working, .error, .checks: break       // wherever the session had got to

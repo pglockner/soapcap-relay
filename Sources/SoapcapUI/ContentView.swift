@@ -17,6 +17,7 @@ struct ContentView: View {
             } else {
                 switch m.phase {
                 case .idle: ReadyScreen()
+                case .recent: ReadyScreen()       // until the list has its screen; nothing goes here yet
                 case .recording: TranscribingScreen(isPaused: false)
                 case .paused: TranscribingScreen(isPaused: true)
                 case .working(let msg): WorkingView(message: msg)
