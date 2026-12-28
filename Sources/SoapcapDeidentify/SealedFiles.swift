@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 
 /// The transcripts that are kept: a file each, sealed with a key from
 /// `keys`, in one folder that is left out of backups.
@@ -47,6 +48,8 @@ import Foundation
     private var key: SymmetricKey?
     /// The question to the key store in hand, for whoever else asks meanwhile.
     private var asking: Task<Void, Never>?
+    /// Read where the key store is asked, away from the main thread.
+    private let hasEnded = OSAllocatedUnfairLock(initialState: false)
 
     private static let title = "Soapcap Relay transcript ", format = 1
     private static let ending = "sealed"
@@ -59,31 +62,44 @@ import Foundation
     // MARK: the key
 
     /// Gets the key, away from the main thread: macOS may stop to ask the
-    /// person. With no files there is nothing to open, so the key store is
+    /// person. Refused once, it isn't asked again but by the person's wish:
+    /// `again`. Whoever comes while it is being asked takes the same answer.
+    /// With no files there is nothing to open, so the key store is
     /// only asked when something is to be written. A new key is made only
     /// where the folder was looked into and has no files that would need the
     /// old one: while it can't be, nothing changes. A newer Relay's file
     /// doesn't count, since no key here would open it.
-    public func unlock(toWrite: Bool) async {
-        while let asking { await asking.value }
-        guard key == nil else { return }
+    public func unlock(toWrite: Bool, again: Bool = false) async {
+        var hasWaited = false
+        while let asking { await asking.value; hasWaited = true }
+        guard key == nil, !hasEnded.withLock({ $0 }) else { return }
+        if case .refused = lock, hasWaited || !again { return }
         guard let hasFiles = all?.contains(where: { !isNewer($0) }) else { return }
         guard hasFiles || toWrite else { return lock = .closed }
         let work = Task {
-            (key, lock) = await Self.ask(keys, hasFiles: hasFiles)
+            (key, lock) = await Self.ask(keys, hasFiles: hasFiles, hasEnded: hasEnded)
             asking = nil
         }
         asking = work
         await work.value
     }
 
-    private nonisolated static func ask(_ keys: any KeyStore, hasFiles: Bool) async -> (SymmetricKey?, Lock) {
+    /// Before Uninstall deletes the key: none is made from here on, whatever
+    /// is still being asked.
+    public func end() { hasEnded.withLock { $0 = true } }
+
+    private nonisolated static func ask(_ keys: any KeyStore, hasFiles: Bool, hasEnded: OSAllocatedUnfairLock<Bool>) async -> (SymmetricKey?, Lock) {
         await Task.detached {
             do {
                 let there: SymmetricKey?
                 do { there = try keys.key() } catch KeyStoreError.useless { there = nil }
                 if let there { return (there, .open) }
-                return hasFiles ? (nil, .keyGone) : (try keys.makeKey(), .open)
+                if hasFiles { return (nil, .keyGone) }
+                guard !hasEnded.withLock({ $0 }) else { return (nil, .closed) }
+                let new = try keys.makeKey()
+                // Ended meanwhile: whoever deleted the key came too early for this one.
+                guard !hasEnded.withLock({ $0 }) else { try keys.deleteKey(); return (nil, .closed) }
+                return (new, .open)
             } catch KeyStoreError.refused(let why) {
                 return (nil, .refused(why))
             } catch {

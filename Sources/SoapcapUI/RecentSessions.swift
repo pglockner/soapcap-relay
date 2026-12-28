@@ -176,6 +176,7 @@ import SoapcapDeidentify
     /// on, whatever was still being done.
     func end() {
         hasEnded = true
+        files?.end()
         queue.dropAll()
         openID = nil
         sessions = []; notices = []
@@ -308,9 +309,9 @@ import SoapcapDeidentify
         await loading?.value
     }
 
-    private func read() async {
+    private func read(again: Bool = false) async {
         guard !hasEnded, let files else { return }
-        await files.unlock(toWrite: !unwritten.isEmpty)
+        await files.unlock(toWrite: !unwritten.isEmpty, again: again)
         guard !hasEnded else { return }
         let all = files.all
         hasLooked = all != nil
@@ -372,10 +373,10 @@ import SoapcapDeidentify
         guard !hasEnded, let files else { return }
         switch kind {
         case .refused:
-            await read()
+            await read(again: true)
         case .keyGone:
             // The key may have come back, or another copy have made a new one.
-            await files.unlock(toWrite: false)
+            await files.unlock(toWrite: false, again: true)
             guard !hasEnded else { return }
             if files.lock == .keyGone { needingOldKey?.forEach(deleteFile) }
             await read()
