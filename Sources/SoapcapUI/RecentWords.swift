@@ -50,40 +50,66 @@ struct RecentDates {
 struct RecentEntry: Equatable {
     enum Kind: Equatable { case removingNames, namesNotRemoved, toHandOff, lastDay, handedOff }
 
+    /// How much of it is on the disk.
+    enum Stored: Equatable { case asItStands, allButTheLatest, no }
+
+    /// What quitting now would lose of one that isn't being saved.
+    enum Loss: Equatable { case all, latestChanges }
+
     let kind: Kind
+    let isSaved: Bool
+    /// Nil when quitting loses nothing, and while it is still being saved.
+    let loses: Loss?
     /// The day and the time its session began.
     let day: String
     let time: String
     let minutes: Int
     /// When it will be deleted, as words that follow "deleted".
     let goes: String
-    /// The line under it: when it goes, or why it isn't saved. Nil when
-    /// there is nothing to say.
+    /// The line under it: whether it is saved, and if it is, when it goes.
+    /// Nil when there is nothing to say.
     let detail: String?
 
+    /// - cannotSave: whether there is word that saving doesn't work just now.
     /// - goes: when it is deleted, if it isn't open then.
     /// - isNext: whether saving the next transcript deletes it.
     /// - deletesHandedOff: the setting.
-    init(_ details: KeptSession.Details, _ state: KeptSession.State, goes date: Date, isNext: Bool, deletesHandedOff: Bool, dates: RecentDates) {
+    init(_ details: KeptSession.Details, _ state: KeptSession.State, stored: Stored, cannotSave: Bool, goes date: Date,
+         isOpen: Bool, isNext: Bool, deletesHandedOff: Bool, dates: RecentDates) {
         day = dates.day(details.began)
         time = dates.time(details.began)
         minutes = max(1, Int((Double(details.seconds) / 60).rounded()))
         goes = dates.goes(date)
-        // Only the open one can be past its time: it stays until it is left.
-        let deleted = date <= dates.now ? "Will be deleted when you leave it" : "Will be deleted \(goes)"
+        // The open one stays past its time until it is left. Any other that
+        // is past it goes at the next look.
+        let deleted = date > dates.now ? "Will be deleted \(goes)" : "Will be deleted \(isOpen ? "when you leave it" : "in a moment")"
+        let line: String?
         switch state {
         case .removingNames:
             kind = .removingNames
-            detail = "Saved in a few seconds."
+            line = "Saved in a few seconds."
         case .namesLeft:
             kind = .namesNotRemoved
-            detail = "Not saved: gone when you quit Relay."
+            line = nil
         case .toHandOff:
             kind = date.timeIntervalSince(dates.now) <= 86_400 ? .lastDay : .toHandOff
-            detail = deleted
+            line = deleted
         case .handedOff:
             kind = .handedOff
-            detail = isNext ? "Will be deleted when your next session is saved" : deletesHandedOff || date <= dates.now ? deleted : nil
+            line = isNext ? "Will be deleted when your next session is saved" : deletesHandedOff || date <= dates.now ? deleted : nil
+        }
+        isSaved = stored == .asItStands
+        // What isn't on the disk says that, and nothing about later.
+        if state == .namesLeft || stored == .no && cannotSave {
+            loses = .all
+            detail = "Not saved: gone when you quit Relay."
+        } else if stored == .allButTheLatest {
+            loses = .latestChanges
+            // The older file is still deleted when its time is up.
+            detail = kind == .lastDay ? "Latest changes not saved. \(deleted)" : "Latest changes not saved: lost when you quit Relay."
+        } else {
+            loses = nil
+            detail = stored == .no && state != .removingNames ? "Not saved yet" : line
         }
     }
 
@@ -111,7 +137,7 @@ struct RecentEntry: Equatable {
     }
 
     /// Whether something is about to be lost, which the entry stands out for.
-    var isUrgent: Bool { kind == .lastDay || kind == .namesNotRemoved }
+    var isUrgent: Bool { loses != nil || kind == .lastDay || kind == .namesNotRemoved }
 }
 
 /// What the list as a whole says: in the bar, on the Ready screen, and above
@@ -169,7 +195,9 @@ extension SessionModel {
     var recentDates: RecentDates { RecentDates(now: time) }
 
     func entry(_ session: KeptSession) -> RecentEntry {
-        RecentEntry(session.details, recent.state(of: session), goes: recent.goes(session),
+        RecentEntry(session.details, recent.state(of: session),
+                    stored: session.isStored ? .asItStands : recent.isKeptAsBefore(session) ? .allButTheLatest : .no,
+                    cannotSave: recent.cannotSave, goes: recent.goes(session), isOpen: recent.openID == session.id,
                     isNext: recent.nextToGo.contains { $0.id == session.id }, deletesHandedOff: settings.deletesHandedOff, dates: recentDates)
     }
 

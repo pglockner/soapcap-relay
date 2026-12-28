@@ -8,13 +8,19 @@ import XCTest
 final class OffScreenWindow: NSWindow {
     /// A question asked over it, caught instead of shown.
     private(set) var question: NSWindow?
+    /// Who is waiting for its answer.
+    private var answered: ((NSApplication.ModalResponse) -> Void)?
     override var isKeyWindow: Bool { true }
     override var isMainWindow: Bool { true }
     override var canBecomeKey: Bool { true }
-    override func beginSheet(_ sheet: NSWindow, completionHandler handler: ((NSApplication.ModalResponse) -> Void)? = nil) { question = sheet }
-    override func beginCriticalSheet(_ sheet: NSWindow, completionHandler handler: ((NSApplication.ModalResponse) -> Void)? = nil) { question = sheet }
-    override func endSheet(_ sheet: NSWindow) { question = nil }
-    override func endSheet(_ sheet: NSWindow, returnCode: NSApplication.ModalResponse) { question = nil }
+    override func beginSheet(_ sheet: NSWindow, completionHandler handler: ((NSApplication.ModalResponse) -> Void)? = nil) { (question, answered) = (sheet, handler) }
+    override func beginCriticalSheet(_ sheet: NSWindow, completionHandler handler: ((NSApplication.ModalResponse) -> Void)? = nil) { (question, answered) = (sheet, handler) }
+    override func endSheet(_ sheet: NSWindow) { endSheet(sheet, returnCode: .cancel) }
+    override func endSheet(_ sheet: NSWindow, returnCode: NSApplication.ModalResponse) {
+        let handler = answered
+        (question, answered) = (nil, nil)
+        handler?(returnCode)
+    }
     override func orderFront(_ sender: Any?) {}
     override func orderFrontRegardless() {}
     override func makeKeyAndOrderFront(_ sender: Any?) {}
@@ -100,6 +106,33 @@ final class OffScreenWindow: NSWindow {
         }
         _ = button.accessibilityPerformPress?()
         await settle()
+    }
+
+    private func button(_ name: String) -> AnyObject? {
+        elements(under: view).first { $0.accessibilityRole?() == .button && plain(label($0)) == name }
+    }
+
+    /// Whether the button can be pressed; nil when there is none.
+    func isEnabled(_ name: String) -> Bool? {
+        (button(name) as? NSObject).flatMap { $0.value(forKey: "accessibilityEnabled") as? Bool }
+    }
+
+    /// What VoiceOver adds about the button.
+    func hint(_ name: String) -> String? {
+        (button(name) as? NSObject).flatMap { $0.value(forKey: "accessibilityHelp") as? String }
+    }
+
+    /// Answers the question that was asked, with its button of that name.
+    func answer(_ name: String, file: StaticString = #filePath, line: UInt = #line) async {
+        func buttons(_ view: NSView) -> [NSButton] { (view as? NSButton).map { [$0] } ?? view.subviews.flatMap(buttons) }
+        // The alert's own button can't end a question that was never shown, so
+        // whoever asked is told which one it was.
+        guard let found = window.question?.contentView.map(buttons)?.first(where: { plain($0.title) == name }),
+              let place = (found.target as? NSAlert)?.buttons.firstIndex(of: found) else {
+            return XCTFail("no answer “\(name)”", file: file, line: line)
+        }
+        window.endSheet(window.question!, returnCode: NSApplication.ModalResponse(rawValue: NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + place))
+        await settle(0.3)
     }
 
     /// Clicks the middle of the button called exactly `name`, as a mouse does.

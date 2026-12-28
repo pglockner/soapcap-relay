@@ -9,11 +9,9 @@ struct RecentScreen: View {
     @State private var deleting: UUID?
     @State private var deletesAll = false
 
-    /// Whether there may be transcripts that can't be looked at just now.
+    /// Whether nothing is listed and something is wrong with what is kept.
     /// Saying there are none, or that the next one is kept, would be untrue.
-    private var isHidden: Bool {
-        m.recent.sessions.isEmpty && m.recent.notices.contains { [.unreadable, .refused, .keyGone].contains($0.kind) }
-    }
+    private var isHidden: Bool { m.recent.sessions.isEmpty && !m.recent.notices.isEmpty }
 
     var body: some View {
         let summary = m.recentSummary
@@ -57,6 +55,7 @@ struct RecentScreen: View {
 
     static func lostWithAll(_ sessions: [KeptSession.Details]) -> String {
         switch sessions.count(where: { $0.handedOff == nil }) {
+        case 0 where sessions.count == 1: "It has been handed off. It can’t be got back."
         case 0: "All have been handed off. They can’t be got back."
         case 1: "1 hasn’t been handed off. Deleted transcripts can’t be got back."
         case let left: "\(left) haven’t been handed off. They can’t be got back."
@@ -135,7 +134,7 @@ private struct RecentRow: View {
         .onTapGesture { m.open(session.id) }
         .onHover { isHovered = $0 }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(entry.when), \(entry.minutes) min, \(entry.words)")
+        .accessibilityLabel("\(entry.when), \(entry.minutes) min, \(entry.words)\(entry.loses == .all && entry.kind != .namesNotRemoved ? ", not saved" : "")")
     }
 }
 

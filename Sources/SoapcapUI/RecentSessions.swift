@@ -117,6 +117,10 @@ import SoapcapDeidentify
     /// Those that quitting now would lose.
     var unsaved: [KeptSession] { sessions.filter { !$0.isStored } }
 
+    /// Whether there is word that saving doesn't work just now. Without any,
+    /// one that isn't stored is still being saved.
+    var cannotSave: Bool { notices.contains { [.unreadable, .refused, .keyGone, .notWritten].contains($0.kind) } }
+
     /// Whether quitting now would lose only what was last changed in it: its
     /// older file is there to be seen. If that can't be told, it doesn't count.
     func isKeptAsBefore(_ session: KeptSession) -> Bool {
@@ -413,10 +417,14 @@ import SoapcapDeidentify
         if isUnreadable {
             all.append(Notice(kind: .unreadable, text: "Relay can't look into the folder your transcripts are kept in just now, and keeps trying. Any not saved are lost when you quit.", fix: "Try again"))
         }
+        // While a key is being asked for or made for what isn't saved, what
+        // was said of that stands: it goes when the save has succeeded.
+        let isWaiting = !unwritten.isEmpty && (files.lock == .closed || goneKeyIsMissedByNone)
         switch files.lock {
         case .refused(let why):
             all.append(Notice(kind: .refused, text: "Relay can't get the key to your transcripts from the keychain, so it can't open earlier ones, and new ones are lost when you quit. \(why)", fix: "Try again"))
-        case .keyGone where needingOldKey == nil:
+        // Once the old files are gone, one that says saving fails is enough.
+        case .keyGone where needingOldKey == nil || needingOldKey == [] && isWaiting && !notices.contains { $0.kind == .notWritten }:
             all += notices.filter { $0.kind == .keyGone }       // as it was when it could be told
         case .keyGone where needingOldKey == []:
             break
@@ -425,7 +433,8 @@ import SoapcapDeidentify
         case .open, .closed:
             break
         }
-        if !isUnreadable, !undeleted.isEmpty || files.lock == .open && !unwritten.isEmpty {
+        let wasNotWritten = isWaiting && notices.contains { $0.kind == .notWritten }
+        if !isUnreadable, !undeleted.isEmpty || files.lock == .open && !unwritten.isEmpty || wasNotWritten {
             all.append(Notice(kind: .notWritten, text: "Relay can't save or delete transcripts on this Mac just now, and keeps trying. Any not saved are lost when you quit. \(writeError)", fix: "Try again"))
         }
         if !damaged.isEmpty {

@@ -24,8 +24,17 @@ struct SessionHeader<Trailing: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 trailing
             }
-            // Only one that was handed off says so here: the others' dates are in the list.
-            if entry.kind == .handedOff, let detail = entry.detail {
+            // What isn't saved says so here as in the list. One whose names
+            // are still in it has that under its transcript.
+            if entry.loses != nil, entry.kind != .namesNotRemoved, let detail = entry.detail {
+                Text(detail).font(.caption.weight(.bold)).foregroundStyle(.urgent)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 5).padding(.leading, 10)
+                    .urgentRow(true)
+            } else if entry.kind == .handedOff || !entry.isSaved && [.toHandOff, .lastDay].contains(entry.kind), let detail = entry.detail {
+                // Of the saved ones only a handed-off one says when it goes:
+                // the others' dates are in the list.
                 Text("\(detail).").foregroundStyle(.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }

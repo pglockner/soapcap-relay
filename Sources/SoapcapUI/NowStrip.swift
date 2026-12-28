@@ -10,7 +10,12 @@ struct NowStrip: View {
         HStack(spacing: 8) {
             Group {
                 if let stopped {
-                    Text("\(Text("The \(m.recentDates.time(stopped.details.began)) session has stopped.").bold()) It’s in Recent.")
+                    let kept = switch m.entry(stopped).loses {
+                    case nil: "It’s in Recent."
+                    case .all: "It isn’t saved: it’s gone when you quit Relay."
+                    case .latestChanges: "It’s in Recent, but its latest changes aren’t saved."
+                    }
+                    Text("\(Text("The \(m.recentDates.time(stopped.details.began)) session has stopped.").bold()) \(kept)")
                 } else {
                     Text("Not recording.").foregroundStyle(.quiet)
                 }

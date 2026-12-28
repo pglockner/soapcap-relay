@@ -18,8 +18,11 @@ import XCTest
         defaults.set(AppVersion.current.marketing, forKey: SessionSettings.Key.betaNoticeSeen)
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
+        // Removing names fails, so the one that needs it keeps them.
+        let deidentifier = FakeDeidentifier()
+        deidentifier.error = CocoaError(.fileReadUnknown)
         let m = SessionModel(pasteboard: pasteboard, makeCapture: { FakeCapture(hello) }, settings: SessionSettings(defaults: defaults),
-                             deidentifying: FakeDeidentifier(),
+                             deidentifying: deidentifier,
                              setup: ModelSetup(download: { _ in }, verify: {}, presence: { .complete }, defaults: MemoryDefaults(), delete: {}),
                              launcher: Launcher(appURL: { _ in nil }, openApp: { _ in }, openPage: { _ in }), checks: { [] })
         // Seventeen to hand off, the oldest on their last day, and one whose
@@ -30,6 +33,9 @@ import XCTest
             session.transcript = try await Deidentifier(detector: ScriptedDetector(words: [:])).transcript("Therapist: Hello.")
             m.recent.add(session)
         }
+        let named = KeptSession(details: .init(began: Date() - 600, stopped: Date() - 60, seconds: 540), heard: "Therapist: Hello.")
+        m.recent.add(named)
+        await waitFor("its names not to come out") { m.recent[named.id].map { m.recent.state(of: $0) } == .namesLeft }
 
         let window = OffScreenWindow(contentRect: NSRect(x: -30000, y: -30000, width: 640, height: 600),
                                      styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
