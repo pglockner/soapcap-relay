@@ -174,13 +174,13 @@ import XCTest
         XCTAssertEqual(desk.drawer.files.count, 1)
         XCTAssertNotNil(UUID(uuidString: file.deletingPathExtension().lastPathComponent), "its name says something: \(file.lastPathComponent)")
         let raw = try Data(contentsOf: file)
-        for word in ["Hi", "Marrakesh", "Therapist", "Zebra", "FIRST_NAME", "REMOVED"] {
-            XCTAssertNil(raw.range(of: Data(word.utf8)), "“\(word)” can be read in the file")
-        }
-
         let held = try desk.drawer.contents(of: file)
         let all = String(decoding: try JSONSerialization.data(withJSONObject: held), as: UTF8.self)
-        XCTAssertTrue(all.contains("Marrakesh") && all.contains("Zebra crossing"), "it doesn't hold the session, so this shows nothing")
+        // Two or three letters turn up in sealed bytes by chance now and then.
+        for word in ["how is", "Marrakesh", "Therapist", "Zebra crossing", "FIRST_NAME", "REMOVED"] {
+            XCTAssertTrue(all.contains(word), "it doesn't hold “\(word)”, so this shows nothing")
+            XCTAssertNil(raw.range(of: Data(word.utf8)), "“\(word)” can be read in the file")
+        }
         for word in ["Bob", "Quillon"] { XCTAssertFalse(all.contains(word), "“\(word)” is in the file, though it was taken out") }
         XCTAssertEqual(Set(held.keys), ["transcript", "details"])
         XCTAssertEqual(Set((held["transcript"] as? [String: Any] ?? [:]).keys), ["lines", "summary", "namesFound"])
@@ -983,6 +983,11 @@ import XCTest
         await desk.another(Self.second)
         await waitUntil("its names to be out") { m.removal != nil }
         await waitUntil("it to say so") { self.kinds(desk) == [.notWritten] }
+        let said = m.recent.notices[0].text
+        XCTAssertTrue(said.contains("permission"), "it doesn't say why: \(said)")
+        for name in [".sealed", desk.drawer.folder.lastPathComponent + "”", desk.drawer.folder.path] + m.recent.sessions.map(\.id.uuidString) {
+            XCTAssertFalse(said.contains(name), "“\(name)” means nothing to whoever reads it: \(said)")
+        }
         XCTAssertEqual(m.recent.sessions.map(\.isStored), [false, true])
         // A word taken out of one that was kept can't be taken out of its file: it isn't as it says.
         m.open(first)
@@ -1062,9 +1067,10 @@ import XCTest
         }
         XCTAssertEqual(try isLeftOut(), true)
         // Whatever has become of that since, it is so before anything more is written.
-        var values = URLResourceValues(), folder = desk.drawer.folder
-        values.isExcludedFromBackup = false
-        try folder.setResourceValues(values)
+        // The mark is taken off the folder itself: told to clear it, macOS does so
+        // once more a little later, which can undo for a moment a mark set meanwhile.
+        XCTAssertEqual(removexattr(desk.drawer.folder.path, "com.apple.metadata:com_apple_backup_excludeItem", 0), 0)
+        XCTAssertEqual(try isLeftOut(), false, "it is still marked, so this shows nothing")
         await desk.sessions(1)
         XCTAssertEqual(try isLeftOut(), true)
     }

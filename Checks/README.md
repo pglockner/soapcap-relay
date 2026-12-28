@@ -19,7 +19,7 @@ the one `SOAPCAP_DEIDENTIFY_MODEL` names, and say SKIP when there is none.
 `--notes` stops unless `RELAY_NOTES_MODEL` names the model to write with.
 
 **The checks are fixed.** `check.sh`, `Checks/` and `Tests/RelayTests/` are as
-they are at the tag `checks-v16`, and a run says so, and fails, when they
+they are at the tag `checks-v17`, and a run says so, and fails, when they
 aren't. When one looks wrong, write down why and leave it. The tests call the
 app by the names they were given (`Removal`, `DeidentifiedTranscript`,
 `HandoffText`, `SessionModel.handoffText`, `Launcher`, `AppDelegate.session`,
@@ -89,7 +89,7 @@ window is counted instead, and the clipboard and settings are stand-ins.
 | I4 | Over fifteen, saving a new one takes the oldest that were handed off, down to fifteen, passing over the open one; a hand-off takes none, and neither does writing one again; one still waiting never goes; one with its names in doesn't count |
 | I5 | Off at first; on, a day after the last copy or save, and never past the seven days |
 | I6 | One that failed or waits for the model is nowhere on the disk, can be read and tried again, can't be handed off, and holds up no other |
-| I7 | A locked keychain, which is asked once and then not until the button is pressed; a folder that can't be looked into, which isn't an empty one, and whose "Try again" waits for the answer; a tag or a hand-off that can't be written, which Quit asks about and which costs no file; what Quit says of all that would be lost, which calls nothing kept that is gone or can't be seen; a key that is gone or useless, looked for once, and replaced when no file needs it; removing that doesn't work; seven kinds of damaged file, a newer Relay's file, also when the key is gone, a folder that can't be written to, two copies at once: what each says, that nothing is lost or deleted unasked, that no new key is made while old files need the old one, and that each is put right |
+| I7 | A locked keychain, which is asked once and then not until the button is pressed; a folder that can't be looked into, which isn't an empty one, and whose "Try again" waits for the answer; a tag or a hand-off that can't be written, which Quit asks about and which costs no file; what Quit says of all that would be lost, which calls nothing kept that is gone or can't be seen; a key that is gone or useless, looked for once, and replaced when no file needs it; removing that doesn't work; seven kinds of damaged file, a newer Relay's file, also when the key is gone, a folder that can't be written to, with the reason but no file's name, two copies at once: what each says, that nothing is lost or deleted unasked, that no new key is made while old files need the old one, and that each is put right |
 | I8 | While recording, paused or transcribing none can be opened, and none stays open |
 | I9 | The folder is marked to be left out of backups before each write, and nothing is written where it can't be, or where the mark doesn't hold |
 | I10 | The model is let go when the last session is done, not between two, and after a test from Settings; with the real model, its memory comes back |
@@ -116,7 +116,7 @@ window is counted instead, and the clipboard and settings are stand-ins.
 - **B3**, whether a reason in `REMOVED_TESTS.md` is a good one.
 - **The real keychain** (I9, I13): that the key is made, found again, works on
   this Mac only and is deleted. `LoginKeychain` is tried by hand.
-- **The list of recent transcripts**: its screens have their own checks once
-  they are built.
+- **The list of recent transcripts**: its screens have tests of their own in
+  `SoapcapUITests`, which B3 runs.
 - **I3** while the Mac really sleeps: the tests post what macOS posts on waking.
 - A real call, macOS's permission questions, and Relay beside Soapcap.
