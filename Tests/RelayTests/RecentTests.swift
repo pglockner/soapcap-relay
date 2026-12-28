@@ -226,23 +226,24 @@ import XCTest
         XCTAssertEqual(desk.drawer.files.count, 1)
     }
 
+    private func refuseNewFiles(_ refuse: Bool, _ desk: Desk) throws {
+        let chmod = try Process.run(URL(filePath: "/bin/chmod"), arguments: [refuse ? "+a" : "-a", "everyone deny add_file", desk.drawer.folder.path])
+        chmod.waitUntilExit()
+        XCTAssertEqual(chmod.terminationStatus, 0)
+    }
+
     /// As on a full disk: a file can be deleted, and none can be written.
     func testI2_aRemovedWordGoesFromTheDiskEvenIfNothingCanBeWritten() async throws {
         let desk = Desk()
         await desk.another()
         await desk.isKept()
-        func deny(_ change: String) throws {
-            let chmod = try Process.run(URL(filePath: "/bin/chmod"), arguments: [change, "everyone deny add_file", desk.drawer.folder.path])
-            chmod.waitUntilExit()
-            XCTAssertEqual(chmod.terminationStatus, 0)
-        }
-        try deny("+a")
+        try refuseNewFiles(true, desk)
         let m = desk.model!
         m.removal?.type("Sam"); m.removal?.remove()
         XCTAssertEqual(desk.drawer.files, [], "the file with the removed word is still there")
         XCTAssertEqual(kinds(desk), [.notWritten])
         XCTAssertTrue(m.wouldLoseSession, "quitting doesn't ask")
-        try deny("-a")
+        try refuseNewFiles(false, desk)
         m.recent.sweep()
         XCTAssertEqual(desk.drawer.files.count, 1)
         XCTAssertFalse(m.wouldLoseSession)
@@ -766,13 +767,56 @@ import XCTest
         XCTAssertEqual(tags(two), ["Sleep diary"])
         recent.removeTag("Intake", from: one)
         XCTAssertEqual(tags(one).count, 2)
+    }
 
-        // Offered: the ready-made ones and those in use, but for its own.
-        XCTAssertFalse(recent.tagsOffered(for: two).contains("Sleep diary"))
-        XCTAssertTrue(recent.tagsOffered(for: two).contains(String(repeating: "a", count: 24)))
-        XCTAssertTrue(recent.tagsOffered(for: two).contains("Intake"), "a ready-made one is always there")
-        desk.model.delete(one)
-        XCTAssertFalse(recent.tagsOffered(for: two).contains(String(repeating: "a", count: 24)), "offered though no transcript has it")
+    func testI11_whatIsTypedIsCompletedFromTagsInUse() async throws {
+        let desk = Desk()
+        await desk.sessions(4)
+        let recent = desk.model.recent, ids = recent.sessions.map(\.id), new = ids[0]
+        for letter in "abcdefghijklmnopqrstuvwxyz" { XCTAssertEqual(recent.tagMatches(String(letter), for: new), [], "a ready-made tag") }
+        // By how many transcripts have each: neither the order they were added in nor A to Z.
+        for (tag, count) in [("Angst", 1), ("Animal therapy", 1), ("Family anger", 1), ("Social anxiety", 3), ("Anxiety", 2), ("Substance use", 3), ("Élan", 1), ("Check-up", 1)] {
+            for id in ids[1...count] { recent.addTag(tag, to: id) }
+        }
+        for typed in ["an", "AN", " an", "Àn"] {
+            XCTAssertEqual(recent.tagMatches(typed, for: new), ["Anxiety", "Angst", "Animal therapy", "Social anxiety"], typed)
+        }
+        XCTAssertEqual(recent.tagMatches("anx", for: new), ["Anxiety", "Social anxiety"], "a later word comes second, however often it is used")
+        XCTAssertEqual(recent.tagMatches("social  AN", for: new), ["Social anxiety"])
+        XCTAssertEqual(recent.tagMatches("el", for: new), ["Élan"])
+        XCTAssertEqual(recent.tagMatches("up", for: new), ["Check-up"])
+        for typed in ["", "  ", "nxiety", "anxietys", ".*"] { XCTAssertEqual(recent.tagMatches(typed, for: new), [], typed) }
+        XCTAssertEqual(recent.tagMatches("an", for: ids[2]), ["Angst", "Animal therapy", "Family anger"], "it has the others already")
+        XCTAssertEqual(recent.tagMatches("an", for: ids[1]), [])
+    }
+
+    func testI11_aTagGoesWithItsLastTranscript() async throws {
+        let desk = Desk(), tag = "Wobbegong"
+        await desk.sessions(3)
+        let m = desk.model!, ids = m.recent.sessions.map(\.id)
+        func inAFile() throws -> Bool { try desk.drawer.files.contains { "\(try desk.drawer.contents(of: $0))".contains(tag) } }
+        for id in ids[1...] { m.recent.addTag(tag, to: id) }
+        XCTAssertTrue(try inAFile())
+        m.delete(ids[1])
+        XCTAssertEqual(m.recent.tagMatches("wob", for: ids[0]), [tag], "another still has it")
+        // Removed from the last one while nothing can be written, as on a full disk.
+        try refuseNewFiles(true, desk)
+        m.recent.removeTag(tag, from: ids[2])
+        XCTAssertFalse(try inAFile(), "the file still has it")
+        XCTAssertTrue(m.wouldLoseSession, "quitting doesn't ask")
+        try refuseNewFiles(false, desk)
+        m.recent.sweep()
+        XCTAssertEqual(desk.drawer.files.count, 2)
+
+        for when in ["at once", "after a new launch"] {
+            if when == "after a new launch" { await desk.reopen() }
+            XCTAssertEqual(desk.model.recent.tagMatches("wob", for: ids[0]), [], when)
+            XCTAssertFalse(try inAFile(), when)
+            XCTAssertFalse(desk.defaults.written.joined().contains(tag), when)
+        }
+        // Not even its spelling is remembered.
+        desk.model.recent.addTag("WOBBEGONG", to: ids[0])
+        XCTAssertEqual(desk.model.recent.sessions.first { $0.id == ids[0] }?.details.tags, ["WOBBEGONG"])
     }
 
     func testI11_tagsAreOnlyInTheSealedFile() async throws {

@@ -19,7 +19,7 @@ the one `SOAPCAP_DEIDENTIFY_MODEL` names, and say SKIP when there is none.
 `--notes` stops unless `RELAY_NOTES_MODEL` names the model to write with.
 
 **The checks are fixed.** `check.sh`, `Checks/` and `Tests/RelayTests/` are as
-they are at the tag `checks-v12`, and a run says so, and fails, when they
+they are at the tag `checks-v13`, and a run says so, and fails, when they
 aren't. When one looks wrong, write down why and leave it. The tests call the
 app by the names they were given (`Removal`, `DeidentifiedTranscript`,
 `HandoffText`, `SessionModel.handoffText`, `Launcher`, `AppDelegate.session`,
@@ -93,7 +93,7 @@ window is counted instead, and the clipboard and settings are stand-ins.
 | I8 | While recording, paused or transcribing none can be opened, and none stays open |
 | I9 | The folder is marked to be left out of backups before each write |
 | I10 | The model is let go when the last session is done, not between two, and after a test from Settings |
-| I11 | Trimmed, short, one spelling whatever the capitals; offered while in use; never in a copy, a saved file, a file's name or the settings |
+| I11 | Trimmed, short, one spelling whatever the capitals; none ready-made; completed from those in use, in order, at most four; once in no transcript, in no file or setting either; never in a copy, a saved file, a file's name or the settings |
 | I12 | The key goes before the files, and the files even when the key won't; what was still being done leaves nothing behind; Quit doesn't ask again |
 | I13 | A session given no place keeps nothing on the disk; the keychain isn't asked before there is something to keep. In the source, only `App.swift` names the real keychain and folder, what keeps transcripts reads no clock, folder or settings of its own, and no test names the real ones. Relay's real folder is the same after the run |
 
