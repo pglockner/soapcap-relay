@@ -411,7 +411,7 @@ def i13_only_the_app_names_the_real_ones():
     for path in TESTS:
         code = split(path.read_text())[0]
         for m in re.finditer(r"\bLoginKeychain\b|\bSec(Item|Keychain|Access)\w*|\bUserDefaults\.standard\.(set|remove)\w*\(|\bAppDelegate\.makeSession\(|\bNSPasteboard\.general\b|\bUninstaller\.ofTheApp\b", code):
-            if m.group(0).startswith("UserDefaults") and "VolatileDomain" in code[m.end() - 1:m.end() + 30]:
+            if "VolatileDomain" in m.group(0):      # in memory, for this process alone
                 continue
             found.append(f"{where(path, code.count(chr(10), 0, m.start()) + 1)}: a test reaches {m.group(0).rstrip('(')}")
     return found

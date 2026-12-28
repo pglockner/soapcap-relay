@@ -423,8 +423,9 @@ import XCTest
         // What turning it on would take there and then, for the question that asks first.
         XCTAssertEqual(m.recent.dueUnderSetting.map(\.id), [once.id])
         desk.defaults.set(true, forKey: SessionSettings.Key.deletesHandedOff)
-        XCTAssertEqual(m.recent.goes(twice), first + day * 1.5, "counted from the last copy or save")
-        XCTAssertEqual(m.recent.goes(waiting), waiting.details.stopped + 7 * day)
+        func goes(_ id: UUID) -> Date? { m.recent.sessions.first { $0.id == id }.map(m.recent.goes) }
+        XCTAssertEqual(goes(twice.id), first + day * 1.5, "counted from the last copy or save")
+        XCTAssertEqual(goes(waiting.id), waiting.details.stopped + 7 * day)
         m.recent.sweep()
         XCTAssertEqual(ids(desk), [waiting.id, twice.id])
         desk.now = first + day * 1.5 - 1
