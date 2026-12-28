@@ -12,6 +12,8 @@ final class InstallationTests: XCTestCase {
         XCTAssertTrue(isNotInstalled("/Users/ann/Downloads/Soapcap Relay.app"))
         XCTAssertTrue(isNotInstalled("/Users/ann/Desktop/Soapcap Relay.app"))
         XCTAssertTrue(isNotInstalled("/Users/ann/Downloads/Soapcap Relay 2/Soapcap Relay.app"))
+        // Someone whose own folder is called "build": not a build from source.
+        XCTAssertTrue(Installation.isNotInstalled("/Users/build/Downloads/Soapcap Relay.app", home: "/Users/build"))
     }
 
     func testInstalledOrBuiltThere() {

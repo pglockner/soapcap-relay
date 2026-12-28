@@ -14,8 +14,9 @@ public enum Installation {
         // A disk image. A drive that can be written to is a fine place for an app.
         if path.hasPrefix("/Volumes/") { return isReadOnlyVolume(path) }
         // Only the name is looked at, so macOS has no folder to ask about.
-        guard ["Downloads", "Desktop"].contains(where: { path.hasPrefix("\(home)/\($0)/") }) else { return false }
-        return !path.split(separator: "/").contains { $0 == "build" || $0 == ".build" }
+        guard let folder = ["\(home)/Downloads/", "\(home)/Desktop/"].first(where: path.hasPrefix) else { return false }
+        // Only below that folder, since someone's own folder may be called "build".
+        return !path.dropFirst(folder.count).split(separator: "/").contains { $0 == "build" || $0 == ".build" }
     }
 
     public static func isOnReadOnlyVolume(_ path: String) -> Bool {
