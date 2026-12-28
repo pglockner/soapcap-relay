@@ -120,11 +120,11 @@ import os
         return files.filter { $0.pathExtension == Self.ending }.compactMap { UUID(uuidString: $0.deletingPathExtension().lastPathComponent) }
     }
 
-    /// Whether a file was deleted. One that merely can't be seen, since the
-    /// folder can't be read just now, wasn't.
-    public func isGone(_ id: UUID) -> Bool {
-        do { _ = try FileManager.default.attributesOfItem(atPath: file(id).path) } catch CocoaError.fileReadNoSuchFile { return true } catch {}
-        return false
+    /// Whether there is a file. Nil when that can't be told, since the folder
+    /// can't be read just now.
+    public func isThere(_ id: UUID) -> Bool? {
+        do { _ = try FileManager.default.attributesOfItem(atPath: file(id).path) } catch CocoaError.fileReadNoSuchFile { return false } catch { return nil }
+        return true
     }
 
     /// When a file was last written.

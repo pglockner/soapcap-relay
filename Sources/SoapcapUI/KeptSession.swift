@@ -39,6 +39,28 @@ struct KeptSession: Identifiable, Equatable {
     var transcript: DeidentifiedTranscript?
     /// Why the last attempt at removing its names failed.
     var problem: String?
+    /// What its file has of it.
+    var onDisk = OnDisk.nothingYet
     /// Whether it is on the disk as it stands, tags and hand-off included.
-    var isStored = false
+    var isStored: Bool { onDisk == .asItStands }
+
+    enum OnDisk {
+        /// It never had a file.
+        case nothingYet
+        case asItStands
+        /// All but the latest changes. The file is good.
+        case older
+        /// Something that was taken out since. The file goes if it can't be
+        /// written again.
+        case tooMuch
+        /// Nothing any more, for that reason.
+        case deleted
+
+        /// The session was changed, and its file wasn't. One that has too
+        /// much stays so whatever is put back: it may be another word.
+        mutating func fallBehind(takingOut: Bool) {
+            guard self == .asItStands || self == .older else { return }
+            self = takingOut ? .tooMuch : .older
+        }
+    }
 }

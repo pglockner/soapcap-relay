@@ -47,12 +47,8 @@ import SoapcapDeidentify
     /// Whether the folder has been looked into since it last couldn't be.
     private var hasLooked = false
     /// Those whose file isn't as they are now, and why the last try failed.
-    private var unwritten: Set<UUID> = []
+    private var unwritten: [UUID] { sessions.filter { $0.transcript != nil && !$0.isStored }.map(\.id) }
     private var writeError = ""
-    /// Those that have been on the disk, whatever became of the file since.
-    private var haveBeenWritten: Set<UUID> = []
-    /// Those whose file still holds something that was taken out since.
-    private var outdated: Set<UUID> = []
     /// Files that should be gone and wouldn't go.
     private var undeleted: Set<UUID> = []
     /// Files that can't be opened, with the key at hand.
@@ -121,10 +117,10 @@ import SoapcapDeidentify
     /// Those that quitting now would lose.
     var unsaved: [KeptSession] { sessions.filter { !$0.isStored } }
 
-    /// Whether quitting now would lose only what was last changed in it: it
-    /// is on the disk as it was before.
+    /// Whether quitting now would lose only what was last changed in it: its
+    /// older file is there to be seen. If that can't be told, it doesn't count.
     func isKeptAsBefore(_ session: KeptSession) -> Bool {
-        !session.isStored && haveBeenWritten.contains(session.id) && files?.isGone(session.id) == false
+        !session.isStored && files?.isThere(session.id) == true
     }
 
     // MARK: sessions come and go
@@ -176,7 +172,6 @@ import SoapcapDeidentify
         queue.drop(id)
         if openID == id { openID = nil }
         sessions.removeAll { $0.id == id }
-        unwritten.remove(id); outdated.remove(id); haveBeenWritten.remove(id)
         deleteFile(id)
         wasDeleted(id)
         tell()
@@ -201,9 +196,9 @@ import SoapcapDeidentify
 
     /// Something more was taken out of it, or put back: what was handed off
     /// is another text now, and so is what is on the disk.
-    func change(_ id: UUID, to transcript: DeidentifiedTranscript) {
+    func change(_ id: UUID, to transcript: DeidentifiedTranscript, takingOut: Bool) {
         change(id) { $0.transcript = transcript; $0.details.handedOff = nil }
-        rewrite(id, withoutSomething: true)
+        rewrite(id, takingOut: takingOut)
     }
 
     func wasHandedOff(_ id: UUID) {
@@ -227,7 +222,7 @@ import SoapcapDeidentify
     func removeTag(_ tag: String, from id: UUID) {
         guard self[id]?.details.tags.contains(where: { Self.same($0, tag) }) == true else { return }
         change(id) { $0.details.tags.removeAll { Self.same($0, tag) } }
-        rewrite(id, withoutSomething: true)
+        rewrite(id, takingOut: true)
     }
 
     /// What the letters typed so far may be going to be: the tags of
@@ -276,14 +271,14 @@ import SoapcapDeidentify
         for session in sessions where session.id != openID {
             if goes(session) <= now() {
                 delete(session.id)
-            } else if session.isStored, files?.isGone(session.id) == true {
+            } else if session.isStored, files?.isThere(session.id) == false {
                 // Another copy of Relay deleted it.
                 delete(session.id)
             }
         }
         if let files {
             undeleted.forEach(deleteFile)
-            damaged = damaged.filter { !files.isGone($0) }
+            damaged = damaged.filter { files.isThere($0) != false }
             if let all = files.all {
                 newer = Set(all.filter(files.isNewer))
                 // One that can't be opened doesn't say when its session stopped.
@@ -331,8 +326,7 @@ import SoapcapDeidentify
             for id in all where self[id] == nil && !undeleted.contains(id) {
                 do {
                     let kept = try files.open(id, as: KeptSession.Details.self)
-                    insert(KeptSession(id: id, details: kept.details, transcript: kept.transcript, isStored: true))
-                    haveBeenWritten.insert(id)
+                    insert(KeptSession(id: id, details: kept.details, transcript: kept.transcript, onDisk: .asItStands))
                 } catch SealedFiles.Problem.newer {
                     newer.insert(id)
                 } catch {
@@ -345,9 +339,8 @@ import SoapcapDeidentify
 
     /// Writes a session down after a change. Until that is done the disk has
     /// it as it was before.
-    private func rewrite(_ id: UUID, withoutSomething: Bool = false) {
-        change(id) { $0.isStored = false }
-        if withoutSomething, haveBeenWritten.contains(id) { outdated.insert(id) }
+    private func rewrite(_ id: UUID, takingOut: Bool = false) {
+        change(id) { $0.onDisk.fallBehind(takingOut: takingOut) }
         write(id)
     }
 
@@ -357,20 +350,17 @@ import SoapcapDeidentify
     private func write(_ id: UUID) {
         guard !hasEnded, let files, let session = self[id], let transcript = session.transcript else { return }
         guard files.lock == .open else {
-            unwritten.insert(id)
             // Refused once, macOS isn't asked again until the person wants it to be.
             if files.lock == .closed { Task { await read() } }
             return tell()
         }
         do {
             try files.save(transcript, session.details, as: id)
-            unwritten.remove(id); outdated.remove(id)
-            change(id) { $0.isStored = true }
-            if haveBeenWritten.insert(id).inserted { excess(with: 0).forEach { delete($0.id) } }
+            change(id) { $0.onDisk = .asItStands }
+            if session.onDisk == .nothingYet { excess(with: 0).forEach { delete($0.id) } }
         } catch {
-            unwritten.insert(id)
             writeError = error is SealedFiles.Problem ? "The folder can't be kept out of backups." : error.localizedDescription
-            if outdated.contains(id), (try? files.delete(id)) != nil { outdated.remove(id) }
+            if session.onDisk == .tooMuch, (try? files.delete(id)) != nil { change(id) { $0.onDisk = .deleted } }
         }
         tell()
     }

@@ -55,7 +55,8 @@ final class SessionModel: ObservableObject {
             // A copy of the text as it was, before something was taken out or
             // put back, mustn't be left to paste.
             if copied?.session == id { clearClipboard() }
-            recent.change(id, to: now)
+            let isUndo = oldValue.map { (removal?.removedCount ?? 0) < $0.removedCount } ?? false
+            recent.change(id, to: now, takingOut: !isUndo)
         }
     }
     /// The open transcript as it stands: de-identified once it has been, and
