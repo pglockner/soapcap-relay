@@ -92,7 +92,7 @@ struct Uninstaller {
             let one = left.places.count == 1
             said.append("Relay couldn’t delete \(one ? "one of its folders" : "\(left.places.count) of its folders"). Choose Show in Finder, and drag \(one ? "it" : "them") to the Trash.")
             if left.transcripts {
-                said.append("Your transcripts are still there, encrypted. \(left.key ? "Their key is still in the keychain too." : "Their key is gone, so nobody can open them.")")
+                said.append("Your transcripts are still there, encrypted. \(left.key ? "Their key is still in the keychain too." : "Their key has been deleted.")")
             }
         }
         if left.key, !left.transcripts { said.append("The key to your transcripts is still in the keychain. With the transcripts gone, it opens nothing.") }
