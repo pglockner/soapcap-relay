@@ -28,6 +28,9 @@ struct ContentView: View {
         // another screen or another transcript takes its place.
         .onChange(of: m.phase) { tagEditor.finish() }
         .onChange(of: m.session?.id) { tagEditor.finish() }
+        // A tag goes with the last transcript that has it, also from under an
+        // open field.
+        .onChange(of: m.recent.sessions.map(\.details.tags)) { tagEditor.tagsChanged() }
         .onReceive(minutes) { _ in
             if m.phase != .recording, m.phase != .paused { m.objectWillChange.send() }
         }

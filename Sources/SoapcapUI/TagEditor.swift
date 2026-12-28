@@ -46,7 +46,8 @@ import SwiftUI
         entry.clear()
     }
 
-    /// A tag was taken off a transcript whose field may be open.
+    /// The tags of the kept transcripts changed, under an open field perhaps.
+    /// What was typed stays.
     func tagsChanged() {
         guard let editing else { return }
         entry.refresh { [recent] in recent?.tagMatches($0, for: editing) ?? [] }

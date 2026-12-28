@@ -89,7 +89,8 @@ struct TagEntry: Equatable {
         return .handled
     }
 
-    /// The tags on offer may have changed: one was taken off the transcript.
+    /// The tags on offer may have changed: one gone from them is no longer
+    /// filled in.
     mutating func refresh(finding: Finding) {
         let picked = pick.map { matches[$0] }
         matches = finding(typed)

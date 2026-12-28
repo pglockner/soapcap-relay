@@ -81,7 +81,6 @@ struct TagRow: View {
     private func remove(_ tag: String) {
         let next = tags.firstIndex(of: tag).map { i in tags.filter { $0 != tag }.dropFirst(i).first ?? tags.filter { $0 != tag }.last }
         m.recent.removeTag(tag, from: id)
-        editor.tagsChanged()
         // With the field open here, typing goes on. Otherwise the keyboard
         // stays on the next tag, or on + Tag.
         if !isEditing { focus = next.flatMap { $0 }.map(Focus.tag) ?? .add }

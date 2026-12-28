@@ -66,6 +66,7 @@ import XCTest
     private func escapeKey() async { await screen.key("\u{1B}", code: 53) }
     private func downKey() async { await screen.key("\u{F701}", code: 125) }
     private func upKey() async { await screen.key("\u{F700}", code: 126) }
+    private func leftKey() async { await screen.key("\u{F702}", code: 123) }
 
     // MARK: the tag field
 
@@ -159,6 +160,50 @@ import XCTest
         XCTAssertEqual(tags(eleven), ["Anger"])
         XCTAssertNotNil(screen.tagField, "taking a tag off closed the field")
         XCTAssertEqual(screen.tagField?.stringValue, "Anxiety", "what was being typed is gone")
+    }
+
+    func testEditingInTheMiddleOfATagLeavesTheCursorThere() async throws {
+        await openField()
+        await screen.type("intke")
+        let field = try XCTUnwrap(screen.tagField)
+        func cursor() -> NSRange? { field.currentEditor()?.selectedRange }
+        await leftKey()
+        await leftKey()
+        await screen.type("ab")
+        XCTAssertEqual(field.stringValue, "intabke")
+        XCTAssertEqual(cursor(), NSRange(location: 5, length: 0))
+        await deleteKey()
+        await deleteKey()
+        XCTAssertEqual(field.stringValue, "intke")
+        XCTAssertEqual(cursor(), NSRange(location: 3, length: 0))
+
+        // One cut to its longest in the middle too.
+        await escapeKey()
+        await screen.type("abcdefghijklmnopqrstuvwx")
+        await leftKey()
+        await leftKey()
+        await leftKey()
+        await screen.type("Z")
+        XCTAssertEqual(field.stringValue, "abcdefghijklmnopqrstuZvw")
+        XCTAssertEqual(cursor(), NSRange(location: 22, length: 0))
+    }
+
+    /// An accent typed over what was filled in stays being made until its
+    /// letter comes.
+    func testAnAccentedLetterBeingMadeIsLeftAlone() async throws {
+        await openField()
+        await screen.type("an")
+        let text = try XCTUnwrap(screen.tagField?.currentEditor() as? NSTextView)
+        text.setMarkedText("´", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        // The field is drawn again meanwhile, as when something changes elsewhere.
+        m.recent.addTag("Intake", to: nine)
+        await screen.settle(0.3)
+        XCTAssertTrue(text.hasMarkedText(), "the accent was taken out from under the keyboard")
+        text.insertText("é", replacementRange: NSRange(location: NSNotFound, length: 0))
+        await screen.settle(0.3)
+        XCTAssertEqual(screen.tagField?.stringValue, "ané")
+        await returnKey()
+        XCTAssertEqual(tags(eleven), ["Sleep", "ané"])
     }
 
     // MARK: one transcript's screen and the next

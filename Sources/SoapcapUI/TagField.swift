@@ -42,8 +42,13 @@ struct TagField: NSViewRepresentable {
     }
 
     func updateNSView(_ field: NSTextField, context: Context) {
-        // Also when a tag was added or picked elsewhere than in the field.
-        if field.stringValue != editor.entry.shown { context.coordinator.show(in: field) }
+        // Also when a tag was added or picked elsewhere than in the field. An
+        // accented letter still being made is left alone.
+        if field.stringValue != editor.entry.shown, !Self.isComposing(field) { context.coordinator.show(in: field) }
+    }
+
+    private static func isComposing(_ field: NSTextField) -> Bool {
+        (field.currentEditor() as? NSTextView)?.hasMarkedText() == true
     }
 
     static func dismantleNSView(_ field: NSTextField, coordinator: Coordinator) {
@@ -107,11 +112,15 @@ struct TagField: NSViewRepresentable {
             clicks = nil
         }
 
-        /// Puts what there is to show in the field, with what was filled in marked.
+        /// Puts what there is to show in the field, with what was filled in
+        /// marked. With nothing filled in, text that stays as it is keeps the
+        /// cursor where the person has it.
         func show(in field: NSTextField) {
             let entry = editor.entry
-            if field.stringValue != entry.shown { field.stringValue = entry.shown }
+            let replaced = field.stringValue != entry.shown
+            if replaced { field.stringValue = entry.shown }
             let end = entry.shown.utf16.count
+            guard replaced || entry.filledFrom < end else { return }
             field.currentEditor()?.selectedRange = NSRange(location: entry.filledFrom, length: end - entry.filledFrom)
         }
 
@@ -119,14 +128,19 @@ struct TagField: NSViewRepresentable {
             guard let field = notification.object as? NSTextField else { return }
             let value = field.stringValue, was = editor.entry.typed
             // An accented letter still being made is left alone.
-            let composing = (field.currentEditor() as? NSTextView)?.hasMarkedText() == true
-            let atEnd = field.currentEditor().map { $0.selectedRange.location == value.utf16.count } ?? true
+            let composing = TagField.isComposing(field)
+            let cursor = field.currentEditor()?.selectedRange.location
+            let atEnd = cursor.map { $0 == value.utf16.count } ?? true
             let shorter = value.count < was.count && was.hasPrefix(value)
             editor.type(value, completing: !composing && !deleted && !shorter && atEnd)
             deleted = false
             guard !composing else { return }
             let filled = editor.entry.filledFrom < editor.entry.shown.utf16.count
             show(in: field)
+            // One cut to length in the middle leaves the cursor there too.
+            if !filled, !atEnd, let cursor {
+                field.currentEditor()?.selectedRange = NSRange(location: min(cursor, field.stringValue.utf16.count), length: 0)
+            }
             // VoiceOver doesn't see a list that never has the keyboard.
             if filled { AccessibilityNotification.Announcement(editor.entry.shown).post() }
         }
