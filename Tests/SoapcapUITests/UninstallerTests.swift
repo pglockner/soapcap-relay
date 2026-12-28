@@ -39,7 +39,7 @@ final class UninstallerTests: XCTestCase {
         XCTAssertEqual(uninstaller.leftovers.count, 4)
         XCTAssertEqual(uninstaller.bytes, 3500, "the size shown is the model's alone")
         XCTAssertTrue(uninstaller.summary.contains("then moves Soapcap Relay to the Trash"))
-        XCTAssertEqual(uninstaller.removeData(), [])
+        XCTAssertEqual(uninstaller.removeData(), Uninstaller.Left())
         for gone in [config, pii, cache, state, compiled] { XCTAssertFalse(FileManager.default.fileExists(atPath: gone.path), gone.path) }
         for kept in others { XCTAssertTrue(FileManager.default.fileExists(atPath: kept.path), kept.path) }
         XCTAssertEqual(uninstaller.leftovers, [])

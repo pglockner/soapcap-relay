@@ -64,13 +64,41 @@ struct Uninstaller {
         "This removes the model Soapcap Relay downloaded (\(bytes.formatted(.byteCount(style: .file)))), your recent transcripts, its settings, and its Microphone and System Audio Recording permissions, then moves Soapcap Relay to the Trash."
     }
 
-    /// Deletes the key to the transcripts and then the leftovers, and returns
-    /// any that would not go. The key is first: without it a file that is left
-    /// can't be read. If the key won't go, the files do all the same.
+    /// What would not go.
+    struct Left: Equatable {
+        var places: [URL] = []
+        var key = false
+        /// Whether transcripts are among it.
+        var transcripts = false
+    }
+
+    /// Deletes the key to the transcripts and then the leftovers. The key is
+    /// first: without it a file that is left can't be read. If the key won't
+    /// go, the files do all the same.
     @discardableResult
-    func removeData() -> [URL] {
-        try? deleteKey()
-        return leftovers.filter { (try? FileManager.default.removeItem(at: $0)) == nil }
+    func removeData() -> Left {
+        let keyIsLeft = (try? deleteKey()) == nil
+        let places = leftovers.filter { (try? FileManager.default.removeItem(at: $0)) == nil }
+        let recent = models.appending(path: "recent").path
+        // One that is there and can't be looked into counts as full.
+        let transcripts = (try? FileManager.default.contentsOfDirectory(atPath: recent)).map { !$0.isEmpty } ?? FileManager.default.fileExists(atPath: recent)
+        return Left(places: places, key: keyIsLeft, transcripts: transcripts)
+    }
+
+    /// What there is left to say and do, if anything.
+    static func lastWords(_ left: Left, binned: Bool) -> (title: String, text: String)? {
+        var said: [String] = []
+        if !left.places.isEmpty {
+            let one = left.places.count == 1
+            said.append("Relay couldn’t delete \(one ? "one of its folders" : "\(left.places.count) of its folders"). Choose Show in Finder, and drag \(one ? "it" : "them") to the Trash.")
+            if left.transcripts {
+                said.append("Your transcripts are still there, encrypted. \(left.key ? "Their key is still in the keychain too." : "Their key is gone, so nobody can open them.")")
+            }
+        }
+        if left.key, !left.transcripts { said.append("The key to your transcripts is still in the keychain. With the transcripts gone, it opens nothing.") }
+        if !said.isEmpty { return ("Not everything could be removed", (said + (binned ? [] : ["Drag Soapcap Relay itself to the Trash too."])).joined(separator: "\n\n")) }
+        // An app opened straight from a download runs from a place it can't be binned from.
+        return binned ? nil : ("One step left", "Everything Soapcap Relay downloaded or kept is gone. Drag Soapcap Relay itself to the Trash to finish.")
     }
 
     /// Drops the app's settings and has macOS forget its permissions.
@@ -88,17 +116,18 @@ struct UninstallButton: View {
         Button { ask() } label: { Text("Uninstall Soapcap Relay…").foregroundStyle(.red) }
     }
 
-    /// Removes everything, the app itself last. `bin` moves that to the
-    /// Trash, and says whether it went.
+    /// Removes everything, the app itself last, and says so if something is
+    /// still there. `bin` moves the app to the Trash, and tells whether it
+    /// went; `show` shows in Finder what is left.
     @MainActor static func carryOut(_ uninstaller: Uninstaller, bin: (URL) async -> Bool, show: ([URL]) -> Void) async {
-        uninstaller.removeData()
+        let left = uninstaller.removeData()
         uninstaller.forget()
-        guard await !bin(uninstaller.app) else { return }
-        // An app opened straight from a download runs from a place it can't be binned from.
+        guard let words = await Uninstaller.lastWords(left, binned: bin(uninstaller.app)) else { return }
         let last = NSAlert()
-        last.messageText = "One step left"
-        last.informativeText = "Everything Soapcap Relay downloaded or kept is gone. Drag Soapcap Relay itself to the Trash to finish."
-        last.runModal()
+        (last.messageText, last.informativeText) = words
+        if !left.places.isEmpty { last.addButton(withTitle: "Show in Finder") }
+        last.addButton(withTitle: left.places.isEmpty ? "OK" : "Done")
+        if last.runModal() == .alertFirstButtonReturn, !left.places.isEmpty { show(left.places) }
     }
 
     /// Asks, saying too what would be lost, and says whether to go ahead. On a
