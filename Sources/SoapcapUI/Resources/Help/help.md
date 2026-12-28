@@ -15,7 +15,7 @@ The first time, a setup screen asks for two permissions: **Microphone**, for you
 - Use headphones if you can, and turn on Do Not Disturb.
 - **Start session** begins transcribing. No audio is recorded: what is heard becomes text.
 - **Pause** stops listening, and **Resume** carries on. Muting yourself in the call doesn't mute your microphone in Relay, so choose **Pause** before saying anything that shouldn't be in the transcript. The session's time shows in the menu bar while it runs.
-- **Stop** ends the session. It can't be taken up again. Its transcript is kept once names are removed, and **New session** starts the next one meanwhile.
+- **Stop** ends the session. It can't be taken up again. Its transcript is kept under **Recent** once names are removed, and **Start next session** begins the next one meanwhile.
 
 Closing the window doesn't quit the app, and a recording goes on. **Window › Soapcap Relay** (Cmd-0) brings it back, and so do the Dock icon and, while recording, **Show Soapcap Relay** under the time in the menu bar. Quit with Cmd-Q.
 
@@ -31,26 +31,33 @@ If the model is missing, damaged or fails, the transcript stays on screen and th
 
 Choose **Hand off**, then SOAP, DAP or BIRP, or **No prompt** for the transcript alone. The screen shows the exact text that will go.
 
-- **Copy and open ChatGPT** or **Claude** copies the text and opens the app, or the website. Paste with Cmd-V. Start a new chat for every note, so that nothing from another client's session gets into it. **Copy only** just copies.
+- The copy button names the session by the time it began, as in **Copy 11:00 AM session and open ChatGPT** (or **Claude**). It copies the text and opens the app, or the website. Paste with Cmd-V. Start a new chat for every note, so that nothing from another client's session gets into it. **Copy only** just copies.
 - **Save as text…** writes the same text to a file you choose.
 - **Clear clipboard** takes the copied text off the clipboard. Removing or undoing a word in that transcript, deleting it and quitting do that too, if it is still there.
 
-The first time you use a service, it asks whether your account there is covered by a BAA. Starting a new session keeps the last one's transcript. Deleting one asks first.
+The first time you use a service, it asks whether your account there is covered by a BAA. Starting the next session keeps the last one in **Recent**. Deleting a transcript asks first.
 
 If one side of the call was silent, the screen says so, and the text asks the AI to leave that side's sections for you (not with **No prompt**).
+
+## Recent transcripts
+
+Each session is kept once it has stopped and its names are removed, with its date, time and length. **Recent**, in the bar, lists them. It is closed while a session is being recorded. Each transcript is deleted after 7 days, handed off or not; one due while Relay is closed, when you next open it. Past 15, saving a new one deletes the oldest ones you've handed off, down to 15, except one that's open. One you haven't handed off is never deleted to make room, so there can be more than 15. If names can't be removed, **Try again** is on the entry. Until that works it can't be handed off, and quitting loses it.
+
+**+ Tag** adds a short reminder: type it and press Return. **×** takes it off. Don't use a client's name. As you type, Relay offers tags from the transcripts still under **Recent**, and from nowhere else: once the last one with a tag is deleted, the tag is forgotten. Tags stay in Relay: they aren't in what you copy or save.
 
 ## Settings
 
 - **Speaker labels**: who your microphone is and who the call is.
 - **Language**: which English to transcribe in. Relay transcribes in English only, because de-identifying has only been tested in English.
 - **Echo cancellation**: keeps the call, played by the Mac's own speakers, out of your side.
+- **Delete transcripts one day after hand-off** (off at first): a transcript you've copied or saved is deleted a day later, or when you next open Relay. The one that is open stays until you leave it. Check your note first: Relay can't tell whether it came out right.
 - **De-identification**: download, test or remove the model.
 
 ## Privacy
 
-- Audio is never saved. Once a session's names are removed (best effort), Relay keeps its transcript on this Mac, encrypted, for up to 7 days. One due while Relay is closed is deleted when you next open it. One whose names couldn't be removed is never written to disk, and is gone when you quit.
+- Audio is never saved. Once a session's names are removed (best effort), Relay keeps its transcript and tags on this Mac, encrypted, under **Recent**, for up to 7 days. One due while Relay is closed is deleted when you next open it. One whose names couldn't be removed is never written to disk, and is gone when you quit.
 - Over 15, saving a new transcript deletes the oldest ones you've handed off. One you haven't handed off is never deleted to make room.
-- Kept transcripts are left out of Time Machine, and their key works on this Mac only.
+- Kept transcripts are left out of Time Machine, and their key works on this Mac only. They can't be opened on another Mac, so hand them off before you move to a new one.
 - Nothing from a session leaves this Mac until you hand it off. The app downloads the de-identification model, from huggingface.co, and macOS fetches Apple's speech model if it lacks it.
 - De-identifying is best effort, so treat what you hand off as patient information.
 - Hand it only to an account covered by a business associate agreement (BAA) with you. A BAA covers an account and named features, not a brand. ChatGPT Free, Go, Plus, Pro and Business accounts have none, and neither do Claude Free, Pro, Max, Ultra and Team accounts (checked December 2026). Some others can, once you accept the agreement for that account: Claude Enterprise, for example, or ChatGPT for Clinicians, a separate free workspace for verified US clinicians. Check with the provider whether you qualify.
