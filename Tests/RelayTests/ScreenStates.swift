@@ -121,7 +121,7 @@ import XCTest
             if self == .handoffCopyOnly { m.service = .copyOnly }
             if self == .handoffDAP { m.format = "dap" }
             if self == .handoffNoPrompt || self == .silentNoPrompt { await screen.choose("No prompt") }
-            if self == .accountAsked { await screen.press("Copy and open") }
+            if self == .accountAsked { await screen.pressExpected("and open") }
             if self == .copied { await screen.press("Copy"); await screen.answer(cancel: false) }
         default: break
         }

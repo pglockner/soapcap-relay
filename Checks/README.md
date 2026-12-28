@@ -19,7 +19,7 @@ the one `SOAPCAP_DEIDENTIFY_MODEL` names, and say SKIP when there is none.
 `--notes` stops unless `RELAY_NOTES_MODEL` names the model to write with.
 
 **The checks are fixed.** `check.sh`, `Checks/` and `Tests/RelayTests/` are as
-they are at the tag `checks-v13`, and a run says so, and fails, when they
+they are at the tag `checks-v14`, and a run says so, and fails, when they
 aren't. When one looks wrong, write down why and leave it. The tests call the
 app by the names they were given (`Removal`, `DeidentifiedTranscript`,
 `HandoffText`, `SessionModel.handoffText`, `Launcher`, `AppDelegate.session`,
@@ -66,10 +66,10 @@ window is counted instead, and the clipboard and settings are stand-ins.
 | D3 | A silent side, either one, is warned of and told to the AI; with No prompt it is only warned of |
 | D4 | On a test clipboard: marked private, and for this Mac only, with a prompt or without |
 | D5 | Cleared on request, on deleting its transcript, on Quit and when a word of it is removed or put back, unless something else was copied since; left alone when the transcript is left, the next session starts or another transcript changes; Clear clipboard stays whichever format is chosen; the app is given the session it clears for |
-| D6 | With stand-ins: the app if installed, else the website, nothing added to the address; Copy only opens nothing |
+| D6 | With stand-ins: the app if installed, else the website, nothing added to the address; Copy only opens nothing. With two sessions, the button that copies names the one that is open, and copies that one |
 | D7 | Asked once for each service, remembered; the reminder stays |
 | D8 | The file is the text; a failed save says so; no second way to save |
-| D9 | New session asks nothing and loses nothing; Delete always asks. Quit asks while recording, paused or transcribing, and about a transcript that isn't on the disk; about one that is kept it doesn't, handed off or not; Cancel leaves everything as it was. Copied or saved counts as handed off, in any format, until the transcript changes |
+| D9 | Back to Recent and Start next session ask nothing and lose nothing; Delete always asks, and goes back to the list. Quit asks while recording, paused or transcribing, and about a transcript that isn't on the disk; about one that is kept it doesn't, handed off or not; Cancel leaves everything as it was. Copied or saved counts as handed off, in any format, until the transcript changes |
 | E1 | DAP and BIRP are Soapcap's but for two rules: a token is never reprinted, not even after a title, and medication is written about only as it was said. Any other difference fails. SOAP is one prompt with four sections |
 | E2 | The SOAP prompt is the one saved with the tests, word for word |
 | E3 | Real notes: sections in order, session line, no tokens, the risk, the plan's last sentence. Only with `--notes` |

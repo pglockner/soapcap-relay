@@ -794,7 +794,7 @@ import XCTest
             let screen = await there.handOff()
             there.model.service = service
             await screen.settle()
-            XCTAssertNotNil(screen.button("Copy and open \(service.name)"), "the button says where it goes")
+            XCTAssertNotNil(screen.button("and open \(service.name)"), "the button says where it goes")
             await there.copy(on: screen)
             XCTAssertEqual(there.openedApps, [app], "\(service): its Mac app, when installed")
             XCTAssertEqual(there.openedPages, [])
@@ -822,6 +822,40 @@ import XCTest
         }
     }
 
+    /// Copying one client's session while the button names another's is the
+    /// mix-up to fear most. So with two of them, from one to the other and
+    /// back, the button names the one that is open and copies that one.
+    func testD6_theCopyButtonNamesTheSessionItCopies() async throws {
+        let desk = Desk()
+        for animal in ["heron", "otter"] {
+            await desk.another(["Therapist: Hi Bob.", "Client: I saw the \(animal)."])
+            desk.now += 3600
+        }
+        await desk.isKept()
+        let m = desk.model!, screen = await desk.screen()
+        // macOS puts a narrow space before AM and PM.
+        func plain(_ text: String) -> String { text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        func time(_ session: KeptSession) -> String { plain(session.details.began.formatted(date: .omitted, time: .shortened)) }
+        let later = m.recent.sessions[0], earlier = m.recent.sessions[1]
+        XCTAssertNotEqual(time(later), time(earlier))
+        for (session, other, animal) in [(later, earlier, "otter"), (earlier, later, "heron"), (later, earlier, "otter")] {
+            m.open(session.id)
+            m.go(to: .handoff)
+            for service in AIService.allCases {
+                m.service = service
+                m.accountIsCovered()
+                await screen.settle(0.2)
+                let what = "\(animal), \(service.name)"
+                let names = screen.buttons.map { plain($0.name) }.filter { $0.hasPrefix("Copy") }
+                XCTAssertEqual(names, ["Copy \(time(session)) session" + (service == .copyOnly ? "" : " and open \(service.name)")], what)
+                XCTAssertFalse(names.contains { $0.contains(time(other)) }, "\(what): it names the other session")
+                desk.clipboard.clearContents()
+                await screen.pressExpected("Copy")
+                XCTAssertTrue(desk.clipboardText.contains("I saw the \(animal)."), "\(what): it copied another session")
+            }
+        }
+    }
+
     func testD6_copyOnlyOpensNothing() async {
         let desk = Desk()
         for id in Self.bundleIDs.values { desk.installed[id] = URL(fileURLWithPath: "/Applications/An.app") }
@@ -837,7 +871,7 @@ import XCTest
     func testD7_theFirstHandOffToEachServiceAsksAboutItsAccount() async {
         let desk = Desk()
         let screen = await desk.handOff()
-        await screen.pressExpected("Copy and open ChatGPT")
+        await screen.pressExpected("and open ChatGPT")
         let question = screen.question ?? ""
         XCTAssertTrue(question.contains("BAA") && question.contains("ChatGPT"), "it asks about the BAA, naming the service: “\(question)”")
         XCTAssertEqual(desk.clipboardText, "", "nothing is copied before the answer")
@@ -846,18 +880,18 @@ import XCTest
         XCTAssertEqual(desk.clipboardText, "", "nor after Cancel")
         XCTAssertEqual(desk.openedPages, [])
 
-        await screen.pressExpected("Copy and open ChatGPT")
+        await screen.pressExpected("and open ChatGPT")
         XCTAssertNotNil(screen.question, "Cancel isn't a yes: it asks again")
         await screen.answer(cancel: false)
         XCTAssertEqual(desk.clipboardText, desk.model.handoffText?.text)
         XCTAssertEqual(desk.openedPages.count, 1)
         XCTAssertTrue(screen.text.contains("BAA"), "a reminder stays on the screen")
 
-        await screen.pressExpected("Copy and open ChatGPT")
+        await screen.pressExpected("and open ChatGPT")
         XCTAssertNil(screen.question, "it asks once for a service")
         desk.model.service = .claude
         await screen.settle()
-        await screen.pressExpected("Copy and open Claude")
+        await screen.pressExpected("and open Claude")
         XCTAssertTrue(screen.question?.contains("Claude") == true, "and once for the other")
         await screen.answer(cancel: true)
 
@@ -866,12 +900,12 @@ import XCTest
         let later = await again.handOff()
         again.model.service = .chatGPT
         await later.settle()
-        await later.pressExpected("Copy and open ChatGPT")
+        await later.pressExpected("and open ChatGPT")
         XCTAssertNil(later.question, "the answer is remembered")
         XCTAssertTrue(later.text.contains("BAA"), "the reminder is there without the question")
         again.model.service = .claude
         await later.settle()
-        await later.pressExpected("Copy and open Claude")
+        await later.pressExpected("and open Claude")
         XCTAssertNotNil(later.question, "and Cancel is not")
     }
 
@@ -880,11 +914,11 @@ import XCTest
         let screen = await desk.handOff()
         await screen.choose("No prompt")
         XCTAssertTrue(screen.text.contains("BAA"), "the reminder isn't there")
-        await screen.pressExpected("Copy and open ChatGPT")
+        await screen.pressExpected("and open ChatGPT")
         XCTAssertTrue(screen.question?.contains("BAA") == true, "it doesn't ask about the account")
         await screen.answer(cancel: true)
         XCTAssertEqual(desk.clipboardText, "", "nothing is copied after Cancel")
-        await screen.pressExpected("Copy and open ChatGPT")
+        await screen.pressExpected("and open ChatGPT")
         await screen.answer(cancel: false)
         XCTAssertEqual(desk.heldAtOpening, desk.model.transcript, "the transcript is copied before it opens")
         XCTAssertEqual(desk.openedPages.count, 1)
@@ -921,9 +955,11 @@ import XCTest
                 await desk.isKept()
                 await screen.settle(0.2)
                 let id = try XCTUnwrap(m.session?.id), text = m.transcript
-                await screen.pressExpected("New session")
-                XCTAssertNil(screen.question, "\(what): New session asks, though nothing is lost")
-                XCTAssertEqual(m.phase, .idle, what)
+                XCTAssertNil(screen.button("New session"), "\(what): it is “Start next session” now")
+                await screen.pressExpected("Back to Recent")
+                XCTAssertNil(screen.question, "\(what): going back asks, though nothing is lost")
+                XCTAssertEqual(m.phase, .recent, what)
+                XCTAssertNil(m.session, "\(what): it is still open")
                 XCTAssertEqual(m.recent.sessions.map(\.id), [id], "\(what): it isn't kept")
 
                 m.open(id)
@@ -936,12 +972,27 @@ import XCTest
                 XCTAssertEqual(m.session?.id, id, "\(what): Cancel deleted it")
                 await screen.pressExpected("Delete")
                 await screen.answer(cancel: false)
-                XCTAssertEqual(m.phase, .idle, what)
+                XCTAssertEqual(m.phase, .recent, "\(what): deleting it goes back to the list")
                 XCTAssertNil(m.removal, what)
                 XCTAssertEqual(m.transcript, "", what)
                 XCTAssertEqual(m.recent.sessions, [], what)
                 XCTAssertEqual(desk.drawer.files, [], "\(what): its file is still there")
             }
+        }
+    }
+
+    func testD9_startingTheNextSessionLosesNothingAndAsksNothing() async throws {
+        for step in ["Transcript", "Hand off"] {
+            let desk = Desk()
+            let screen = await desk.handOff(), m = desk.model!
+            if step == "Transcript" { m.go(to: .transcript) }
+            await desk.isKept()
+            await screen.settle(0.2)
+            let id = try XCTUnwrap(m.session?.id)
+            await screen.pressExpected("Start next session")
+            XCTAssertNil(screen.question, "\(step): it asks, though nothing is lost")
+            await waitUntil("\(step): the next session") { m.phase == .recording }
+            XCTAssertEqual(m.recent.sessions.map(\.id), [id], "\(step): the last one isn't kept")
         }
     }
 
