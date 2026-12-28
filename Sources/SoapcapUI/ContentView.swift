@@ -6,23 +6,56 @@ struct ContentView: View {
     /// The version whose beta notice was last acknowledged.
     @AppStorage(SessionSettings.Key.betaNoticeSeen) private var betaNoticeSeen = ""
     @Environment(\.openWindow) private var openWindow
+    /// The tag field that is open, on whichever screen.
+    @StateObject private var tagEditor = TagEditor()
+    /// The bar can't tell how wide the window is, so it is told.
+    @State private var narrowBar = false
+    /// The words about days and last days change while nothing else does.
+    private let minutes = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
+
+    private var needsNotice: Bool { Beta.needsNotice(version: AppVersion.current.marketing, seen: betaNoticeSeen) }
 
     var body: some View {
+        VStack(spacing: 0) {
+            if !needsNotice, [.recent, .transcript, .handoff].contains(m.phase) { NowStrip() }
+            screen
+        }
+        // Over everything, so that the list of tags covers what it must and
+        // nothing moves to make room for it.
+        .overlayPreferenceValue(TagFieldBounds.self) { TagSuggestions(editor: tagEditor, bounds: $0) }
+        .environmentObject(tagEditor)
+        // A tag half typed is kept on the transcript it was typed on, when
+        // another screen or another transcript takes its place.
+        .onChange(of: m.phase) { tagEditor.finish() }
+        .onChange(of: m.session?.id) { tagEditor.finish() }
+        .onReceive(minutes) { _ in
+            if m.phase != .recording, m.phase != .paused { m.objectWillChange.send() }
+        }
+        .onGeometryChange(for: Bool.self) { $0.size.width < RecentButton.roomForAll } action: { narrowBar = $0 }
+        .toolbar { SessionBar(m: m, narrow: narrowBar) }
+        // The bar has the app's icon, and no room for its name.
+        .toolbar(removing: .title)
+        .onAppear { AppDelegate.showWindow = { openWindow(id: SessionMenu.window) } }
+    }
+
+    private var screen: some View {
         VStack(alignment: .leading, spacing: 12) {
             // In place of the screen, not a sheet over it: macOS won't quit
             // an app while a sheet is up.
-            if Beta.needsNotice(version: AppVersion.current.marketing, seen: betaNoticeSeen) {
+            if needsNotice {
                 BetaNoticeView(version: AppVersion.current.marketing) { betaNoticeSeen = AppVersion.current.marketing }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 switch m.phase {
                 case .idle: ReadyScreen()
-                case .recent: ReadyScreen()       // until the list has its screen; nothing goes here yet
                 case .recording: TranscribingScreen(isPaused: false)
                 case .paused: TranscribingScreen(isPaused: true)
                 case .working(let msg): WorkingView(message: msg)
-                case .transcript: TranscriptScreen()
-                case .handoff: HandoffScreen()
+                // A screen of its own for each transcript: nothing typed,
+                // asked or scrolled to on one is left for the next one.
+                case .transcript: TranscriptScreen().id(m.session?.id)
+                case .handoff: HandoffScreen().id(m.session?.id)
+                case .recent: RecentScreen()
                 case .error(let msg): ErrorScreen(message: msg)
                 case .checks(let checks):
                     ChecksView(checks: checks, deidentifyTest: m.deidentifyTest, setup: m.setup,
@@ -34,9 +67,5 @@ struct ContentView: View {
         // than the window would otherwise float in the middle.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(16)
-        .toolbar { SessionBar(m: m) }
-        // The bar says the app's name itself, beside its icon.
-        .toolbar(removing: .title)
-        .onAppear { AppDelegate.showWindow = { openWindow(id: SessionMenu.window) } }
     }
 }

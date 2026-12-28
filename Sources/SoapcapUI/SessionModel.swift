@@ -46,6 +46,9 @@ final class SessionModel: ObservableObject {
     }
     /// The one that is open, if one is. None is while another is heard.
     var session: KeptSession? { recent.open }
+    /// The one stopped since the last Start, which the screens between
+    /// sessions say is safe.
+    @Published private(set) var lastStopped: UUID?
     /// The open transcript once de-identified, and what is being taken out of
     /// it by hand. Nil until then: there is nothing to hand off. What Undo
     /// needs is here alone, and goes as the session is left.
@@ -213,21 +216,27 @@ final class SessionModel: ObservableObject {
         if session?.id == id { removal = session?.transcript.map(Removal.init) }
     }
 
-    /// The banner's button: runs the model again, or downloads it.
+    /// The banner's button, for the open one.
     func fixDeidentify() {
-        if availability == .ready { session.map { tryAgain($0.id) } } else { setup.install() }
+        session.map { fix($0.id) }
     }
 
     /// Has another go at the names of a session, open or not.
     func tryAgain(_ id: UUID) { recent.tryAgain(id) }
 
+    /// The button beside a session whose names are still in it: runs the
+    /// model again, or downloads it.
+    func fix(_ id: UUID) {
+        if availability == .ready { tryAgain(id) } else { setup.install() }
+    }
+
     // MARK: recording
 
     /// Whether a session can be started: from the Ready screen, or straight
-    /// from the last one's transcript.
+    /// from the last one's transcript or the list of them.
     var canStart: Bool {
         switch phase {
-        case .idle, .transcript, .handoff: true
+        case .idle, .transcript, .handoff, .recent: true
         default: false
         }
     }
@@ -237,6 +246,7 @@ final class SessionModel: ObservableObject {
         guard canStart else { return }
         leave()
         stage = .record
+        lastStopped = nil
         phase = .working("Starting…")
         let recording = Recording(capture: makeCapture(), mic: settings.micLabel, system: settings.systemLabel, now: now)
         self.recording = recording
@@ -307,7 +317,9 @@ final class SessionModel: ObservableObject {
         details.oneSidedNotice = Transcript.oneSidedNotice(segments, mic: mic, system: system)
             ?? (details.silentSide == nil ? "" : "Heard the other party (\(system)) but nothing from your side (\(mic)). "
                     + "Use Check to see whether Relay can use the microphone.")
-        show(KeptSession(details: details, heard: heard))
+        let session = KeptSession(details: details, heard: heard)
+        lastStopped = session.id
+        show(session)
     }
 
     private func show(_ session: KeptSession) {
@@ -329,6 +341,17 @@ final class SessionModel: ObservableObject {
         if case .working = phase { return false }
         return recording == nil
     }
+
+    /// Brings up the list of recent transcripts, keeping what was open.
+    func showRecent() {
+        guard canOpen else { return }
+        leave()
+        phase = .recent
+        refreshDeidentify()
+    }
+
+    /// The model's clock, which the words about when things go are told by.
+    var time: Date { now() }
 
     /// Opens a recent session at its transcript, in place of what is there.
     func open(_ id: UUID) {
@@ -377,11 +400,12 @@ final class SessionModel: ObservableObject {
         }
     }
 
-    /// Whether a step in the bar can be clicked: back to the transcript from
-    /// Hand off. Recording can't be gone back to.
+    /// Whether a step in the bar can be clicked: back to the Ready screen
+    /// from what a stopped session leads to, and back to the transcript from
+    /// Hand off. A recording can't be gone back into.
     func canGo(to step: Stage) -> Bool {
         switch step {
-        case .record: false
+        case .record: phase == .transcript || phase == .handoff || phase == .recent
         case .transcript: phase == .handoff
         case .handoff: phase == .transcript && removal != nil
         }
@@ -389,6 +413,7 @@ final class SessionModel: ObservableObject {
 
     func go(to step: Stage) {
         guard canGo(to: step) else { return }
+        if step == .record { return newSession() }
         // Nothing stays picked behind the next screen.
         if step == .handoff { removal?.cancel() }
         phase = step == .handoff ? .handoff : .transcript

@@ -7,6 +7,7 @@ import SwiftUI
 /// handing it off.
 struct TranscriptScreen: View {
     @EnvironmentObject var m: SessionModel
+    @EnvironmentObject var editor: TagEditor
     /// Whether the cursor is in the search field.
     @FocusState private var searching: Bool
     /// Set while the arrows go through the places found, which outlines the
@@ -18,32 +19,41 @@ struct TranscriptScreen: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Transcript").font(.headline)
-                Spacer()
-                if let removal = m.removal {
-                    SearchField(typed: removal.typed, draft: draft, search: { searchNow() })
-                        .focused($searching)
-                        .onSubmit(submit)
-                        // With nothing searched for yet there is no Cancel to take Escape.
-                        .onExitCommand { change { $0.cancel() } }
+            if let session = m.session {
+                SessionHeader(session: session) {
+                    if let removal = m.removal {
+                        // A search still waiting when another transcript is
+                        // opened is not made there.
+                        SearchField(typed: removal.typed, draft: draft, search: { if m.session?.id == session.id { searchNow() } })
+                            .focused($searching)
+                            .onSubmit(submit)
+                            // With nothing searched for yet there is no Cancel to take Escape.
+                            .onExitCommand { change { $0.cancel() } }
+                    }
                 }
             }
-            .frame(minHeight: 24)
             if let blocked = m.blocked {
                 BlockedBanner(why: blocked.why, fix: blocked.fix, setup: m.setup) { m.fixDeidentify() }
             }
             if m.isRemovingNames {
-                WorkingView(message: "De-identifying the transcript…")
+                VStack(spacing: 8) {
+                    HStack(spacing: 8) { WorkingDots(); Text("De-identifying the transcript…") }.font(.title3)
+                    Text("It takes a few seconds. You can start the next session now.")
+                }
+                .foregroundStyle(.quiet)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 TranscriptView(text: m.transcript, times: m.lineTimes, pauses: m.pauses,
                                removal: m.removal, stepping: stepping, click: click)
             }
             if let removal = m.removal {
-                RemovalBar(removal: removal, searching: searching, change: change, step: step)
+                RemovalBar(removal: removal, searching: searching, tagging: editor.editing != nil, change: change, step: step)
             }
             VStack(alignment: .leading, spacing: 4) {
                 if let summary = m.summary { Text(summary) }
+                if m.blocked != nil {
+                    Text("Names are still in it. It isn’t saved: it’s gone when you quit Relay, and Relay asks first.")
+                }
                 if !m.notice.isEmpty { Text(m.notice) }
             }
             .font(.caption).foregroundStyle(.caution)
@@ -53,7 +63,7 @@ struct TranscriptScreen: View {
                     Button("Hand off") { m.go(to: .handoff) }.buttonStyle(.borderedProminent)
                 }
                 Spacer()
-                LeaveButtons(m: m)
+                DeleteButton()
             }
         }
         .background { shortcuts }
@@ -74,8 +84,9 @@ struct TranscriptScreen: View {
     private var shortcuts: some View {
         Group {
             Button("Find") { searching = true }.keyboardShortcut("f")
-            // In the search field, Undo is the typing's.
-            Button("Undo") { change { $0.undo() } }.keyboardShortcut("z").disabled(searching || m.removal?.canUndo != true)
+            // In a text field, Undo is the typing's.
+            Button("Undo") { change { $0.undo() } }.keyboardShortcut("z")
+                .disabled(searching || editor.editing != nil || m.removal?.canUndo != true)
         }
         .opacity(0)
         .accessibilityHidden(true)

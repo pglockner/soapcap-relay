@@ -1,29 +1,30 @@
 import SwiftUI
 
-/// The bar across the top of the window: the app's name, the three steps of
-/// a session with the one in hand picked out, and the way to the checks and
-/// to Settings.
+/// The bar across the top of the window: the app's icon, the three steps of
+/// a session with the one in hand picked out, and the way to the recent
+/// transcripts, the checks and Settings.
 struct SessionBar: ToolbarContent {
     @ObservedObject var m: SessionModel
+    /// The window is too narrow for the whole Recent pill.
+    var narrow = false
 
     var body: some ToolbarContent {
+        // The icon alone: the name and the Recent button don't both fit at
+        // the window's smallest.
         ToolbarItem(placement: .navigation) {
-            HStack(spacing: 7) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 22, height: 22)
-                    .accessibilityHidden(true)
-                Text("Soapcap Relay").font(.headline)
-            }
-            .padding(.trailing, 4)
-            // A bar item takes the clicks that land on it; the name gives them
-            // back, so that the window can be dragged by it.
-            .gesture(WindowDragGesture())
-            .allowsWindowActivationEvents(true)
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 22, height: 22)
+                .accessibilityLabel("Soapcap Relay")
+                // A bar item takes the clicks that land on it; the icon gives
+                // them back, so that the window can be dragged by it.
+                .gesture(WindowDragGesture())
+                .allowsWindowActivationEvents(true)
         }
-        // A name is not a control, so it gets no glass behind it.
+        // An icon is not a control, so it gets no glass behind it.
         .sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .principal) {
-            StageBar(stage: m.stage, canGo: { m.canGo(to: $0) }, go: { m.go(to: $0) })
+            StageBar(stage: m.phase == .recent ? nil : m.stage, canGo: { m.canGo(to: $0) }, go: { m.go(to: $0) })
         }
+        ToolbarItem(placement: .primaryAction) { RecentButton(m: m, narrow: narrow) }
         ToolbarItemGroup(placement: .primaryAction) {
             // A warning sign in orange when the last check found something
             // in the way: a different shape, not only a different color.
@@ -39,12 +40,14 @@ struct SessionBar: ToolbarContent {
     }
 }
 
-/// Record, Transcript, Hand off: where a session is, and a way back to the
-/// transcript from Hand off. Drawn as Activity Monitor's segments
-/// are: the step in hand on a pill, the ones that can be gone to at full
-/// strength, and the rest dimmed, as a segment that can't be picked is.
+/// Record, Transcript, Hand off: where a session is, and the way back to the
+/// Ready screen and, from Hand off, to the transcript. Drawn as Activity
+/// Monitor's segments are: the step in hand on a pill, the ones that can be
+/// gone to at full strength, and the rest dimmed, as a segment that can't be
+/// picked is.
 struct StageBar: View {
-    let stage: SessionModel.Stage
+    /// Nil on the list of recent transcripts, which is no step of a session.
+    let stage: SessionModel.Stage?
     let canGo: (SessionModel.Stage) -> Bool
     let go: (SessionModel.Stage) -> Void
 
@@ -55,7 +58,7 @@ struct StageBar: View {
                 // one would gray out the step the session is on.
                 if canGo(step) {
                     PillButton(showsAtRest: false, action: { go(step) }) { label(step) }
-                        .help("Go to the \(Self.title(step).lowercased())")
+                        .help(step == .record ? "Back to the Ready screen" : "Go to the \(Self.title(step).lowercased())")
                 } else {
                     label(step).gesture(WindowDragGesture()).allowsWindowActivationEvents(true)
                 }

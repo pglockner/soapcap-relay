@@ -18,7 +18,7 @@ import XCTest
     private struct Window: View {
         @EnvironmentObject var m: SessionModel
         var body: some View {
-            if m.phase == .transcript { TranscriptScreen() } else { Color.clear }
+            if m.phase == .transcript { TranscriptScreen().environmentObject(TagEditor()) } else { Color.clear }
         }
     }
 
@@ -200,7 +200,7 @@ import XCTest
         for leave in [{ self.m.go(to: .handoff) }, { self.m.diagnose() }] {
             m.phase = .transcript
             // A screen that stays, as it does for that moment.
-            window.contentView = NSHostingView(rootView: TranscriptScreen().environmentObject(m).frame(width: 600, height: 500))
+            window.contentView = NSHostingView(rootView: TranscriptScreen().environmentObject(m).environmentObject(TagEditor()).frame(width: 600, height: 500))
             await settle()
             type("Castlebridge", into: try await field())
             leave()

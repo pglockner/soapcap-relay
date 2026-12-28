@@ -172,11 +172,14 @@ final class SessionModelTests: XCTestCase {
         XCTAssertEqual(m.phase, .transcript)
         XCTAssertEqual(m.transcript, transcript)
 
-        m.go(to: .record)                           // a session can't be gone back into
-        XCTAssertEqual(m.phase, .transcript)
-        m.newSession()
+        // Record leads to the Ready screen, never back into the session,
+        // which is kept among the recent ones.
+        let id = try? XCTUnwrap(m.session?.id)
+        m.go(to: .record)
+        XCTAssertEqual(m.phase, .idle)
         XCTAssertEqual(m.stage, .record)
         XCTAssertEqual(m.notice, "")
+        XCTAssertNotNil(id.flatMap { m.recent[$0] })
     }
 
     /// With nowhere to keep it, as here, quitting loses it until it is deleted.

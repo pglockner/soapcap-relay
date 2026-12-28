@@ -63,7 +63,7 @@ extension AppDelegate {
     }
 
     /// What quitting now would lose, in the words of the question.
-    @MainActor private static func question(about session: SessionModel) -> (String, String) {
+    @MainActor static func question(about session: SessionModel) -> (String, String) {
         // Of the others only the latest change would be lost.
         let changed = session.recent.unsaved.filter(session.recent.isKeptAsBefore)
         let unsaved = session.recent.unsaved.filter { !session.recent.isKeptAsBefore($0) }
@@ -76,10 +76,15 @@ extension AppDelegate {
             return ("Quit and lose the latest changes?", "What you last changed in \(changed.count == 1 ? "1 transcript" : "\(changed.count) transcripts") couldn’t be saved on this Mac. The rest is kept.")
         }
         let states = unsaved.map { session.recent.state(of: $0) }
+        if states.allSatisfy({ $0 == .namesLeft }) {
+            // One is named by its day and time, to tell it from the others.
+            let one = unsaved.count == 1
+            // Not said beside the line below about changes that are lost too.
+            let others = changed.isEmpty && session.recent.sessions.contains(where: \.isStored) ? " The others stay in Recent." : ""
+            return ("Quit and lose \(transcripts)?", "Names couldn’t be removed from \(one ? session.entry(unsaved[0]).when : transcripts), so \(one ? "it isn’t" : "they aren’t") saved. \(one ? "It" : "They") can’t be got back.\(others)")
+        }
         let why = if states.allSatisfy({ $0 == .removingNames }) {
             "Names are still being removed. Once they are, the transcript is kept."
-        } else if states.allSatisfy({ $0 == .namesLeft }) {
-            "Names couldn’t be removed, so it isn’t saved."
         } else {
             "It couldn’t be saved on this Mac."
         }

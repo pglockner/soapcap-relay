@@ -12,6 +12,8 @@ struct RemovalBar: View {
     let removal: Removal
     /// Whether the cursor is in the search field, where Return doesn't remove.
     let searching: Bool
+    /// Whether a tag is being typed: Return and Escape are the field's then.
+    var tagging = false
     let change: ((inout Removal) -> Void) -> Void
     /// Goes to the next place found, or the one before.
     let step: (Int) -> Void
@@ -59,13 +61,13 @@ struct RemovalBar: View {
                     Button { step(-1) } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Previous place")
                     Button { step(1) } label: { Image(systemName: "chevron.right") }.accessibilityLabel("Next place")
                 }
-                Button("Cancel") { change { $0.cancel() } }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { change { $0.cancel() } }.keyboardShortcut(tagging ? nil : .cancelAction)
                 if asked.found > 0 || !asked.offers.isEmpty {
                     // Only what this bar names: a search made on the way here changes it.
                     Button(asked.hits.count < 2 ? "Remove it" : "Remove all \(asked.hits.count)") { change { if $0.asked == asked { $0.remove() } } }
                         .buttonStyle(.borderedProminent)
                         // Return removes what was picked, not what is being typed.
-                        .keyboardShortcut(removal.picked != nil && !searching ? .defaultAction : nil)
+                        .keyboardShortcut(removal.picked != nil && !searching && !tagging ? .defaultAction : nil)
                         .disabled(asked.hits.isEmpty)
                 }
             }

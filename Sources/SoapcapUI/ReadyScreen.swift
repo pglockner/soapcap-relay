@@ -5,15 +5,13 @@ import SwiftUI
 /// appear.
 struct ReadyScreen: View {
     @EnvironmentObject var m: SessionModel
-    /// Asking whether to record though the model can't take the names out yet.
-    @State private var warns = false
 
     var body: some View {
         VStack(spacing: 16) {
             Spacer()
             SessionClock(title: "Ready for a session", symbol: "microphone", tint: .secondary, elapsed: 0, isWaiting: true)
             HStack {
-                Button("Start session") { start() }.keyboardShortcut(.defaultAction)
+                StartButton(title: "Start session").keyboardShortcut(.defaultAction)
                 // Only when the last look over the Mac found something in
                 // the way; the bar's Check is there for the rest of the time.
                 if m.needsAttention {
@@ -26,8 +24,9 @@ struct ReadyScreen: View {
                     }
                 }
             }
-            // The room of the line under the buttons once a session runs.
-            Text(" ").hidden()
+            // The room of the line under the buttons once a session runs, where
+            // the recent transcripts have their say meanwhile.
+            reminder
             Spacer()
             VStack(spacing: 10) {
                 Text("Use headphones, and turn on Do Not Disturb.").foregroundStyle(.secondary)
@@ -42,17 +41,23 @@ struct ReadyScreen: View {
             .frame(height: LiveStrip.height)
         }
         .frame(maxWidth: .infinity)
-        // It can still be started: a client may be waiting.
-        .alert("The de-identification model isn't ready", isPresented: $warns) {
-            Button("Cancel", role: .cancel) {}
-            Button("Start anyway") { m.start() }
-        } message: {
-            Text("You can record now. The transcript can't be handed off until the model is on this Mac.")
-        }
     }
 
-    private func start() {
-        m.refreshDeidentify()
-        if m.availability == .ready { m.start() } else { warns = true }
+    @ViewBuilder private var reminder: some View {
+        if let line = m.recentSummary.reminder {
+            let isUrgent = line.kind != .toHandOff
+            HStack(spacing: 6) {
+                Image(systemName: line.kind == .namesNotRemoved ? "exclamationmark.triangle" : isUrgent ? "exclamationmark.circle.fill" : "flag")
+                    .accessibilityHidden(true)
+                Text(line.words).fontWeight(isUrgent ? .semibold : .regular)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Show") { m.showRecent() }.buttonStyle(.link)
+                    .accessibilityLabel("Show recent transcripts")
+            }
+            .foregroundStyle(isUrgent ? AnyShapeStyle(.urgent) : AnyShapeStyle(.caution))
+        } else {
+            Text(" ").hidden()
+        }
     }
 }

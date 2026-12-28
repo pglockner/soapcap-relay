@@ -12,8 +12,9 @@ struct HandoffScreen: View {
     @State private var saveError: String?
 
     var body: some View {
-        if let text = m.handoffText?.text {
+        if let text = m.handoffText?.text, let session = m.session {
             VStack(alignment: .leading, spacing: 10) {
+                SessionHeader(session: session) {}
                 HStack {
                     Picker("Note format", selection: $m.format) {
                         ForEach(SessionModel.formats, id: \.self) {
@@ -84,44 +85,79 @@ struct HandoffScreen: View {
     }
 
     /// What the strip says while the clipboard holds what Relay copied, or
-    /// once it has been cleared.
-    private func clipboardMessage(for text: String) -> String? {
-        if m.cleared { return SessionModel.clearedNotice }
+    /// once it has been cleared. It names the session, so that one client's
+    /// isn't pasted for another's.
+    private func clipboardMessage(for text: String) -> Text? {
+        if m.cleared { return Text(SessionModel.clearedNotice) }
         guard let copied = m.copied else { return nil }
+        let dates = m.recentDates
+        if copied.session != m.session?.id {
+            guard let other = m.recent[copied.session] else { return Text("The clipboard holds what you copied before.") }
+            return Text("The clipboard holds what you copied from the \(dates.when(other.details.began)) session.")
+        }
         // Another format has been chosen since.
-        if copied.text != text { return "The clipboard holds what you copied before." }
-        return copied.to == .copyOnly ? "Copied." : "Copied. In \(copied.to.name), start a new chat and paste with ⌘V."
+        if copied.text != text { return Text("The clipboard holds what you copied before.") }
+        guard let began = m.session?.details.began else { return nil }
+        let paste = copied.to == .copyOnly ? "" : " In \(copied.to.name), start a new chat and paste with ⌘V."
+        return Text("\(Text("Copied the \(dates.time(began)) session").bold()) (\(dates.day(began))).\(paste)")
     }
 
-    private func strip(_ message: String) -> some View {
+    private func strip(_ message: Text) -> some View {
         HStack {
-            Text(message).frame(maxWidth: .infinity, alignment: .leading)
+            message.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
             if m.copied != nil { Button("Clear clipboard") { m.clearClipboard() } }
         }
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.quiet)
         .padding(.horizontal, 10).padding(.vertical, 8)
         .readingBox()
     }
 
+    /// In one row where there is room, and at the window's smallest in two.
     private var buttons: some View {
-        HStack {
-            Button(m.service == .copyOnly ? "Copy" : "Copy and open \(m.service.name)") {
-                if m.mustAskAboutAccount { asksAboutAccount = true } else { m.handOff() }
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                copyButton
+                servicePicker
+                saveButton
+                Spacer()
+                DeleteButton()
             }
-            .buttonStyle(.borderedProminent)
-            Picker("AI service", selection: $m.service) {
-                ForEach(AIService.allCases, id: \.self) { Text($0.name).tag($0) }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    copyButton
+                    servicePicker
+                }
+                HStack {
+                    saveButton
+                    Spacer()
+                    DeleteButton()
+                }
             }
-            .labelsHidden().fixedSize()
-            Button("Save as text…", action: save)
-            Spacer()
-            LeaveButtons(m: m)
         }
     }
+
+    /// Names the session it copies, so that it can't be taken for another.
+    private var copyButton: some View {
+        let session = m.session.map { "\(m.recentDates.time($0.details.began)) session" } ?? "session"
+        return Button(m.service == .copyOnly ? "Copy \(session)" : "Copy \(session) and open \(m.service.name)") {
+            if m.mustAskAboutAccount { asksAboutAccount = true } else { m.handOff() }
+        }
+        .buttonStyle(.borderedProminent)
+    }
+
+    private var servicePicker: some View {
+        Picker("AI service", selection: $m.service) {
+            ForEach(AIService.allCases, id: \.self) { Text($0.name).tag($0) }
+        }
+        .labelsHidden().fixedSize()
+    }
+
+    private var saveButton: some View { Button("Save as text…", action: save) }
 
     private func save() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.plainText]
+        panel.message = "Tags aren’t in the file."
         panel.nameFieldStringValue = "Session \((m.session?.details.began ?? Date()).formatted(.iso8601.year().month().day().dateSeparator(.dash))).txt"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try m.save(to: url) } catch { saveError = error.localizedDescription }

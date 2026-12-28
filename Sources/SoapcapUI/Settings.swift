@@ -105,6 +105,10 @@ struct SettingsView: View {
     @AppStorage(SessionSettings.Key.systemLabel) private var systemLabel = ""
     @AppStorage(SessionSettings.Key.language) private var language = ""
     @AppStorage(SessionSettings.Key.echoCancellation) private var echoCancellation = true
+    @AppStorage(SessionSettings.Key.deletesHandedOff) private var deletesHandedOff = false
+    /// How many turning the setting on would delete at once, while that is
+    /// being asked about.
+    @State private var due: Int?
     @State private var languages: [Locale] = []
     /// Trying the de-identification model on a made-up sentence. Watched
     /// here too: what keeps it from running while a session is being
@@ -149,6 +153,15 @@ struct SettingsView: View {
             } footer: {
                 Text("Keeps the call, when it plays from the Mac's own speakers, out of your side of the transcript. It isn't used with headphones. If your transcripts show problems, such as your words missing or cut short, turn it off. A change counts from the next session.")
                     .foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle("Delete transcripts one day after hand-off",
+                       isOn: Binding(get: { deletesHandedOff }, set: { setDeletesHandedOff($0) }))
+            } header: {
+                Text("Recent transcripts")
+            } footer: {
+                Text("Only ones you’ve copied or saved, and never the one that’s open. Check the note first: Relay can’t tell whether it came out right.")
+                    .foregroundStyle(.quiet)
             }
             Section {
                 switch setup.state {
@@ -197,6 +210,30 @@ struct SettingsView: View {
         // A fixed height that scrolls, to fit a laptop's screen.
         .frame(width: 440, height: 640)
         .task { languages = await Readiness.supportedLanguages().filter { $0.language.languageCode == .english } }
+        .alert(due == 1 ? "Delete 1 handed-off transcript now?" : "Delete \(due ?? 0) handed-off transcripts now?",
+               isPresented: Binding(get: { due != nil }, set: { if !$0 { due = nil } })) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete and turn on", role: .destructive) { apply(true) }
+        } message: {
+            Text("""
+                \(due == 1 ? "It was" : "They were") handed off more than a day ago. \(due == 1 ? "It" : "They") can’t be got back.
+
+                From now on, each goes a day after its hand-off.
+                """)
+        }
+    }
+
+    /// Turning it on asks first when some would go at once.
+    private func setDeletesHandedOff(_ on: Bool) {
+        let waiting = session.recent.dueUnderSetting.count
+        if on, waiting > 0 { due = waiting } else { apply(on) }
+    }
+
+    private func apply(_ on: Bool) {
+        deletesHandedOff = on
+        session.recent.sweep()
+        // The list and the transcripts say when each goes.
+        session.objectWillChange.send()
     }
 
     private var shownLanguage: Binding<String> {
