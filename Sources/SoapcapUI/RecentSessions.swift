@@ -32,8 +32,8 @@ import SoapcapDeidentify
     @Published private(set) var notices: [Notice] = []
     @Published private(set) var openID: UUID?
     /// How many went at seven days without ever being handed off, until that
-    /// has been read or another one is kept. It outlasts quitting: Relay may
-    /// be opened again before anyone looks at the list.
+    /// has been read. It outlasts quitting and the next session: whoever is
+    /// back from a break may not look at the list first.
     @Published private(set) var missed: Int { didSet { if missed != oldValue { settings.missed = missed } } }
 
     /// Told of a session whose names have just come out.
@@ -374,10 +374,7 @@ import SoapcapDeidentify
         do {
             try files.save(transcript, session.details, as: id)
             change(id) { $0.onDisk = .asItStands }
-            if session.onDisk == .nothingYet {
-                missed = 0
-                excess(with: 0).forEach { delete($0.id) }
-            }
+            if session.onDisk == .nothingYet { excess(with: 0).forEach { delete($0.id) } }
         } catch {
             writeError = Self.reason(error)
             if session.onDisk == .tooMuch, (try? files.delete(id)) != nil { change(id) { $0.onDisk = .deleted } }
