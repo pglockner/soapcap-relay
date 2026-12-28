@@ -114,7 +114,7 @@ final class FakeKeys: KeyStore, @unchecked Sendable {
     private let lock = NSLock()
     private var held: SymmetricKey?
     private var trouble: KeyStoreError?
-    private var asked = 0, makings = 0, isAsking = false
+    private var asked = 0, makings = 0, isAsking = false, isMaking = false, begun = 0
 
     func key() throws -> SymmetricKey? {
         lock.withLock { asked += 1 }
@@ -126,7 +126,9 @@ final class FakeKeys: KeyStore, @unchecked Sendable {
         }
     }
     func makeKey() throws -> SymmetricKey {
-        try lock.withLock {
+        lock.withLock { begun += 1 }
+        while lock.withLock({ isMaking }) { Thread.sleep(forTimeInterval: 0.005) }
+        return try lock.withLock {
             if case .refused = trouble { throw trouble! }
             let fresh = SymmetricKey(size: .bits256)
             (held, trouble, makings) = (fresh, nil, makings + 1)
@@ -137,6 +139,10 @@ final class FakeKeys: KeyStore, @unchecked Sendable {
 
     /// While held, a question about the key gets no answer.
     func hold(_ hold: Bool) { lock.withLock { isAsking = hold } }
+    /// While held, a key that is being made isn't there yet.
+    func holdMaking(_ hold: Bool) { lock.withLock { isMaking = hold } }
+    /// How many it was told to make, done or not.
+    var begunMaking: Int { lock.withLock { begun } }
 
     /// The key as it stands, whatever the keychain would say.
     var current: SymmetricKey? { lock.withLock { held } }

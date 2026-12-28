@@ -251,6 +251,45 @@ import XCTest
         XCTAssertFalse(m.wouldLoseSession)
     }
 
+    /// Putting a word back takes nothing out of the file, so it is still good.
+    func testI2_undoThatCannotBeWrittenLeavesTheFile() async throws {
+        let desk = Desk()
+        await desk.another()
+        await desk.isKept()
+        let m = desk.model!
+        m.removal?.type("Sam"); m.removal?.remove()
+        let file = try XCTUnwrap(desk.drawer.files.first), before = try Data(contentsOf: file)
+        try refuseNewFiles(true, desk)
+        m.removal?.undo()
+        XCTAssertEqual(try? Data(contentsOf: file), before, "the file is gone, and with it the transcript")
+        XCTAssertEqual(quitQuestion(desk)?.asks.contains("lose 1 transcript"), false, "it is still kept but for the last change")
+        try refuseNewFiles(false, desk)
+        m.recent.sweep()
+        XCTAssertTrue("\(try desk.drawer.contents(of: file))".contains("Sam"))
+        XCTAssertNil(quitQuestion(desk))
+    }
+
+    /// But not while the file still has another word that was removed.
+    func testI2_undoDoesNotSaveAFileWithAnotherRemovedWord() async throws {
+        let desk = Desk()
+        await desk.another()
+        await desk.isKept()
+        let m = desk.model!
+        // Neither written nor deleted.
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: desk.drawer.folder.path)
+        for word in ["Sam", "Sunday"] { m.removal?.type(word); m.removal?.remove() }
+        m.removal?.undo()
+        m.recent.addTag("Intake", to: try XCTUnwrap(m.session?.id))
+        XCTAssertEqual(desk.drawer.files.count, 1)
+        // Now it can be deleted.
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: desk.drawer.folder.path)
+        try refuseNewFiles(true, desk)
+        m.recent.sweep()
+        XCTAssertEqual(desk.drawer.files, [], "the file with the removed word is still there")
+        m.removal?.undo()
+        XCTAssertEqual(quitQuestion(desk)?.asks.contains("lose 1 transcript"), true, "nothing of it is on the disk")
+    }
+
     func testI2_nobodyElseOnThisMacCanLookIntoTheFolder() async throws {
         let desk = Desk()
         await desk.sessions(1)
@@ -558,6 +597,65 @@ import XCTest
 
     private func kinds(_ desk: Desk) -> [RecentSessions.Notice.Kind] { desk.model.recent.notices.map(\.kind) }
 
+    /// What Quit asks, and says below it; answered with Cancel. Nil if it
+    /// doesn't ask.
+    private func quitQuestion(_ desk: Desk) -> (asks: String, says: String)? {
+        let watch = QuitWatch(yes: false)
+        AppDelegate.session = desk.model
+        defer { AppDelegate.session = nil; watch.stop() }
+        _ = AppDelegate().applicationShouldTerminate(.shared)
+        return watch.questions.first.map { ($0, watch.details.first ?? "") }
+    }
+
+    /// It would reassure wrongly: neither a file that Relay deleted nor one
+    /// that can't be seen counts as kept.
+    func testI7_quitDoesNotCallKeptWhatIsGoneOrCannotBeSeen() async throws {
+        for what in ["its file was deleted", "its file can't be seen"] {
+            let desk = Desk()
+            await desk.another()
+            await desk.isKept()
+            let m = desk.model!
+            try refuseNewFiles(true, desk)
+            if what == "its file was deleted" {
+                m.removal?.type("Sam"); m.removal?.remove()
+            } else {
+                m.recent.addTag("Intake", to: try XCTUnwrap(m.session?.id))
+            }
+            XCTAssertEqual(desk.drawer.files.isEmpty, what == "its file was deleted")
+            try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: desk.drawer.folder.path)
+            m.recent.sweep()
+            XCTAssertEqual(kinds(desk), [.unreadable], "\(what): one notice is enough")
+            let question = try XCTUnwrap(quitQuestion(desk), what)
+            XCTAssertTrue(question.asks.contains("lose 1 transcript"), "\(what): \(question)")
+            XCTAssertFalse(question.says.contains("is kept"), "\(what): \(question)")
+        }
+    }
+
+    /// Whatever else is lost, a change that couldn't be saved is too.
+    func testI7_quitSaysThatChangesAreLostBesideTheRest() async throws {
+        for (recording, another) in [(true, false), (false, true), (true, true)] {
+            let desk = Desk(), what = "recording: \(recording), another transcript: \(another)"
+            await desk.sessions(1)
+            let m = desk.model!, id = m.recent.sessions[0].id
+            try refuseNewFiles(true, desk)
+            if another {
+                await desk.another(Self.second)
+                await waitUntil("its names to be out") { m.removal != nil }
+            }
+            if recording {
+                m.start()
+                await waitUntil("recording") { m.phase == .recording }
+            }
+            let without = quitQuestion(desk)
+            XCTAssertEqual(without?.says.contains("last changed"), false, "\(what): \(String(describing: without))")
+            m.recent.addTag("Intake", to: id)
+            let with = try XCTUnwrap(quitQuestion(desk))
+            XCTAssertEqual(with.asks, without?.asks, what)
+            XCTAssertTrue(with.says.contains("last changed"), "\(what): \(with)")
+            m.endEverything()
+        }
+    }
+
     func testI7_aLockedKeychainLosesNothingAndMakesNoNewKey() async throws {
         let desk = Desk()
         await desk.sessions(1)
@@ -622,6 +720,84 @@ import XCTest
         await desk.model.recent.fix(.refused)
         await desk.isKept()
         XCTAssertEqual(desk.drawer.files.count, 4)
+    }
+
+    /// "It is gone" is an answer too, also for a session that was waiting for it.
+    func testI7_aKeyThatIsGoneIsLookedForOnce() async throws {
+        let desk = Desk(), keys = desk.drawer.keys
+        await desk.sessions(1)
+        try keys.deleteKey()
+        keys.hold(true)
+        let looks = keys.looks
+        let opening = Task { await desk.reopen() }
+        await waitUntil("macOS to ask") { keys.looks == looks + 1 }
+        await desk.another()
+        await waitUntil("its names to be out") { desk.model.removal != nil }
+        await pause()
+        keys.hold(false)
+        await opening.value
+        await pause()
+        XCTAssertEqual(keys.looks, looks + 1, "macOS asks again")
+        XCTAssertEqual(kinds(desk), [.keyGone])
+        XCTAssertEqual(keys.made, 1)
+    }
+
+    /// Whoever removed the files that needed it, the next session is kept,
+    /// and not only at the next minute's look.
+    func testI7_withNoFilesLeftAKeyThatIsGoneIsReplaced() async throws {
+        let desk = Desk()
+        await desk.sessions(1)
+        try desk.drawer.keys.deleteKey()
+        await desk.reopen()
+        XCTAssertEqual(kinds(desk), [.keyGone])
+        for file in desk.drawer.files { try FileManager.default.removeItem(at: file) }
+        await desk.another()
+        await desk.isKept()
+        XCTAssertEqual(kinds(desk), [])
+        XCTAssertEqual(desk.drawer.files.count, 1)
+    }
+
+    /// The files can be read, but not removed.
+    func testI7_removingThatDidNotWorkIsSaid() async throws {
+        let desk = Desk()
+        await desk.sessions(1)
+        try desk.drawer.keys.deleteKey()
+        await desk.reopen()
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: desk.drawer.folder.path)
+        await desk.model.recent.fix(.keyGone)
+        XCTAssertEqual(desk.drawer.files.count, 1)
+        XCTAssertEqual(kinds(desk), [.keyGone, .notWritten])
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: desk.drawer.folder.path)
+        await desk.model.recent.fix(.notWritten)
+        XCTAssertEqual(desk.drawer.files, [])
+        XCTAssertEqual(kinds(desk), [])
+    }
+
+    /// The button is done when the answer is there, and until then the
+    /// notice stays.
+    func testI7_tryingTheFolderAgainWaitsForWhatIsInIt() async throws {
+        let desk = Desk(), keys = desk.drawer.keys
+        await desk.sessions(1)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: desk.drawer.folder.path)
+        await desk.reopen()
+        let m = desk.model!
+        await desk.another()
+        await waitUntil("its names to be out") { m.removal != nil }
+        XCTAssertEqual(kinds(desk), [.unreadable])
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: desk.drawer.folder.path)
+        keys.hold(true)
+        let looks = keys.looks
+        var isDone = false
+        let click = Task { await m.recent.fix(.unreadable); isDone = true }
+        await waitUntil("macOS to ask") { keys.looks == looks + 1 }
+        m.recent.sweep()
+        await pause()
+        XCTAssertFalse(isDone, "the button is done before anything is known")
+        XCTAssertEqual(kinds(desk), [.unreadable], "the notice goes before anything is known")
+        keys.hold(false)
+        await click.value
+        XCTAssertEqual(m.recent.sessions.map(\.isStored), [true, true])
+        XCTAssertEqual(kinds(desk), [])
     }
 
     /// A folder that can't be looked into isn't an empty one.
@@ -907,6 +1083,22 @@ import XCTest
         await desk.isKept()
     }
 
+    /// Told that it is done, Relay looks whether it is.
+    func testI9_aMarkThatDoesNotHoldIsNotBelieved() async throws {
+        let method = try XCTUnwrap(class_getInstanceMethod(NSURL.self, #selector(NSURL.setResourceValues(_:))))
+        let nothing: @convention(block) (NSURL, NSDictionary, UnsafeMutableRawPointer?) -> Bool = { _, _, _ in true }
+        let real = method_setImplementation(method, imp_implementationWithBlock(nothing))
+        defer { method_setImplementation(method, real) }
+        let desk = Desk()
+        await desk.another()
+        await waitUntil("its names to be out") { desk.model.removal != nil }
+        await waitUntil("it to say so") { self.kinds(desk) == [.notWritten] }
+        XCTAssertEqual(desk.drawer.files, [], "a backup would have it")
+        method_setImplementation(method, real)
+        desk.model.recent.sweep()
+        await desk.isKept()
+    }
+
     // MARK: I10: the model's memory
 
     private final class Loaded: PIIDetector, @unchecked Sendable {
@@ -1085,18 +1277,20 @@ import XCTest
         XCTAssertFalse(desk.model.wouldLoseSession, "quitting asks a second time")
     }
 
-    /// macOS may still have its question on the screen.
+    /// macOS may still have its question on the screen, or a key be in the making.
     func testI12_noKeyIsMadeAfterTheKeyWasDeleted() async throws {
-        let desk = Desk(), keys = desk.drawer.keys
-        keys.hold(true)
-        await desk.another()
-        await waitUntil("macOS to ask") { keys.looks == 1 }
-        desk.model.endEverything()
-        try keys.deleteKey()
-        keys.hold(false)
-        await pause(0.3)
-        XCTAssertNil(keys.current, "a key is left behind")
-        XCTAssertEqual(desk.drawer.files, [])
+        for isMaking in [false, true] {
+            let desk = Desk(), keys = desk.drawer.keys, what = isMaking ? "while one was made" : "while macOS asked"
+            if isMaking { keys.holdMaking(true) } else { keys.hold(true) }
+            await desk.another()
+            await waitUntil(what) { isMaking ? keys.begunMaking == 1 : keys.looks == 1 }
+            desk.model.endEverything()
+            try keys.deleteKey()
+            keys.hold(false); keys.holdMaking(false)
+            await pause(0.3)
+            XCTAssertNil(keys.current, "\(what): a key is left behind")
+            XCTAssertEqual(desk.drawer.files, [], what)
+        }
     }
 
     func testI12_aKeyThatWillNotGoKeepsNothingElse() throws {

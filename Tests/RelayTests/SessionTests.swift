@@ -1325,6 +1325,8 @@ enum ClipboardWatch {
 /// No alert is shown and nothing quits.
 @MainActor final class QuitWatch {
     private(set) var questions: [String] = []
+    /// What each says below its question.
+    private(set) var details: [String] = []
     private(set) var replies: [Bool] = []
     private var undo: [() -> Void] = []
 
@@ -1332,6 +1334,7 @@ enum ClipboardWatch {
         let run: @convention(block) (NSAlert) -> Int = { alert in
             MainActor.assumeIsolated {
                 self.questions.append(alert.messageText)
+                self.details.append(alert.informativeText)
                 // An alert answers with its button's place, counted from 1000.
                 let place = alert.buttons.firstIndex { ($0.title.lowercased() == "cancel") != yes }
                 XCTAssertNotNil(place, "the question has no \(yes ? "button to quit with" : "Cancel"): \(alert.buttons.map(\.title))")
