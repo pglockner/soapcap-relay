@@ -91,6 +91,19 @@ struct UninstallButton: View {
         Button { ask() } label: { Text("Uninstall Soapcap Relay…").foregroundStyle(.red) }
     }
 
+    /// Removes everything, the app itself last. `bin` moves that to the
+    /// Trash, and says whether it went.
+    @MainActor static func carryOut(_ uninstaller: Uninstaller, bin: (URL) async -> Bool, show: ([URL]) -> Void) async {
+        uninstaller.removeData()
+        uninstaller.forget()
+        guard await !bin(uninstaller.app) else { return }
+        // An app opened straight from a download runs from a place it can't be binned from.
+        let last = NSAlert()
+        last.messageText = "One step left"
+        last.informativeText = "Everything Soapcap Relay downloaded or kept is gone. Drag Soapcap Relay itself to the Trash to finish."
+        last.runModal()
+    }
+
     /// Asks, saying too what would be lost, and says whether to go ahead. On a
     /// yes everything ends there and then, so that nothing is written after
     /// it, and quitting has nothing left to ask about.
@@ -115,20 +128,9 @@ struct UninstallButton: View {
     @MainActor private func ask(_ uninstaller: Uninstaller = .ofTheApp) {
         guard Self.confirm(uninstaller, leaving: session) else { return }
         Task { @MainActor in
-            uninstaller.removeData()
-            uninstaller.forget()
-            NSWorkspace.shared.recycle([uninstaller.app]) { _, error in
-                DispatchQueue.main.async {
-                    if error != nil {
-                        // An app opened straight from a download runs from a place it can't be binned from.
-                        let last = NSAlert()
-                        last.messageText = "One step left"
-                        last.informativeText = "Everything Soapcap Relay downloaded or kept is gone. Drag Soapcap Relay itself to the Trash to finish."
-                        last.runModal()
-                    }
-                    NSApp.terminate(nil)
-                }
-            }
+            await Self.carryOut(uninstaller, bin: { (try? await NSWorkspace.shared.recycle([$0])) != nil },
+                                show: { NSWorkspace.shared.activateFileViewerSelecting($0) })
+            NSApp.terminate(nil)
         }
     }
 }

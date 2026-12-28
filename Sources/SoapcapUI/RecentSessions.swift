@@ -31,6 +31,9 @@ import SoapcapDeidentify
     @Published private(set) var sessions: [KeptSession] = []
     @Published private(set) var notices: [Notice] = []
     @Published private(set) var openID: UUID?
+    /// How many went at seven days without ever being handed off, until that
+    /// has been read or another one is kept.
+    @Published private(set) var missed = 0
 
     /// Told of a session whose names have just come out.
     var namesAreOut: (UUID) -> Void = { _ in }
@@ -170,6 +173,9 @@ import SoapcapDeidentify
         openID = nil
         sweep()
     }
+
+    /// It has been read how many were missed.
+    func dismissMissed() {}
 
     func delete(_ id: UUID) {
         guard self[id] != nil else { return }

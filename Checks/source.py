@@ -83,6 +83,12 @@ def a1_its_own_id():
         found.append("build.sh: the program inside is still called Soapcap, so Activity Monitor can't tell the two apart")
     if "Soapcap.app" in script:
         found.append("build.sh: still makes Soapcap.app")
+    # Settings, folder and key all go by the ID, so that a trial build shares none of them.
+    found += [f"{f}, outside AppIdentity.swift" for f in in_strings(r"com\.jukenzie\.soapcap-relay") if "AppIdentity.swift" not in f]
+    found += in_code(r"\.applicationSupportDirectory\b", {"AppIdentity.swift"}, "finds the folder by itself")
+    keychain = split(read("Sources/SoapcapUI/LoginKeychain.swift"))[0]
+    if not re.search(r"kSecAttrService:\s*\w*(\.bundleID|[sS]ervice)\b", keychain) or "AppIdentity" not in keychain:
+        found.append("LoginKeychain.swift: the key isn't kept under the app's own ID")
     return found
 
 
@@ -299,7 +305,15 @@ def f3_true_wording():
         found.append("no screen mentions a BAA")
     kept = {"that transcripts are kept encrypted": r"\bencrypted\b", "for how long": r"\b(7|seven) days\b",
             "that one due while Relay is closed goes when it is next opened": r"\bnext open|\bopened next|\bnext time (you|Relay)",
-            "that removing names is best effort": r"best[- ]effort"}
+            "that removing names is best effort": r"best[- ]effort",
+            "that one that is open goes when it is left": r"\bopen\b[^.]{0,30}\bleave\b"}
+    # Read as written, that would delete each one whenever Relay is opened.
+    found += [f"says that opening Relay deletes them: {f}" for f in in_strings(r"\b(days|later|latest|hand-off)\W{1,6}or when (you next open|Relay next opens)")]
+    for name, text in texts:
+        flat = re.sub(r"\s+", " ", text)
+        found += [f"{name}: says that opening Relay deletes them: “{m.group(0)}”" for m in re.finditer(r"\b(days|later|latest|hand-off)\W{1,6}or when (you next open|Relay next opens)", flat)]
+        # Until it is removed, a word the model missed is in the file.
+        found += [f"{name}: says that of the words, not of what Undo has: “{m.group(0)}”" for m in re.finditer(r"[Ww]ords you remove are[^.]*never on disk", flat)]
     notice = " ".join(text for path, _, strings in app_source() if path.name == "Beta.swift" for _, text in strings)
     for name, text in [*texts, ("Beta.swift", notice)]:
         found += [f"{name}: doesn't say {what}" for what, rule in kept.items() if not re.search(rule, re.sub(r"\s+", " ", text), re.I)]
@@ -417,6 +431,14 @@ def i13_only_the_app_names_the_real_ones():
     return found
 
 
+def i14_nothing_opens_before_it_is_the_only_one():
+    main = split(read("Sources/Soapcap/main.swift"))[0]
+    rule = r"\bif\s+OnlyCopy\.isThis\(\)\s*\{\s*SoapcapApp\.main\(\)\s*\}"
+    if not re.search(rule, main) or re.search(r"\w", re.sub(rule, "", re.sub(r"import \w+", "", main))):
+        return ["Sources/Soapcap/main.swift: does more than open the app if it is the only copy"]
+    return []
+
+
 CHECKS = {
     "A1": [a1_its_own_id], "A2": [a2_nothing_of_soapcaps], "A3": [a3_its_own_name],
     "B1": [b1_no_note_engine], "B2": [b2_script_adds_no_helper, b2_starts_no_program],
@@ -426,7 +448,7 @@ CHECKS = {
     "F1": [f1_nothing_is_sent], "F2": [f2_nothing_readable_is_written], "F3": [f3_true_wording],
     "G4": [g4_leftovers, g4_credits_match], "G5": [g5_version],
     "H1": [h1_the_clock_leads_back], "H2": [h2_no_other_way_in],
-    "I13": [i13_only_the_app_names_the_real_ones],
+    "I13": [i13_only_the_app_names_the_real_ones], "I14": [i14_nothing_opens_before_it_is_the_only_one],
 }
 
 if __name__ == "__main__":

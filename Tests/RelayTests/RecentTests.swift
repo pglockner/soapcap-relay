@@ -331,7 +331,110 @@ import XCTest
         XCTAssertEqual(again.transcript, text)
     }
 
+    /// A file as the first version that kept transcripts wrote it, with
+    /// everything a session can have. Every later one has to open it. If this
+    /// fails after a change to what is kept, mend the reading, not the file.
+    func testI2_aFileOfTheFirstVersionIsStillOpened() async throws {
+        let stopped = Date(timeIntervalSince1970: 1_798_900_000), id = "0B5E55ED-0000-4000-8000-000000000001"
+        let drawer = Drawer()
+        drawer.keys.put(SymmetricKey(data: Data(0..<32)))
+        try FileManager.default.createDirectory(at: drawer.folder, withIntermediateDirectories: true)
+        let kept = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "Fixtures/kept/format-1.sealed")
+        try FileManager.default.copyItem(at: kept, to: drawer.folder.appending(path: "\(id).sealed"))
+        let desk = Desk(drawer: drawer, now: stopped + 3600)
+        await desk.model.recent.load()
+        XCTAssertEqual(kinds(desk), [])
+        let session = try XCTUnwrap(desk.model.recent.sessions.first, "it can't be opened")
+        XCTAssertEqual(session.id.uuidString, id)
+        XCTAssertEqual(session.transcript?.text, "Therapist: Hi [FIRST_NAME_1], how is [REMOVED_1]?\nTherapist: Take your time.")
+        XCTAssertEqual(session.transcript?.summary, "1 identifying detail replaced (first name)")
+        XCTAssertEqual(session.transcript?.namesFound, true)
+        XCTAssertEqual(session.details, KeptSession.Details(
+            began: stopped - 3000, stopped: stopped, seconds: 2880, lineTimes: [3, 65], pauses: [SessionPause(at: 40, length: 120)], silentSide: .client,
+            oneSidedNotice: "Nothing was heard from the client.", tags: ["Intake", "Evening"], handedOff: stopped + 600))
+        XCTAssertTrue(session.isStored)
+    }
+
+    /// What a later version adds isn't in a file of this one's: whatever has
+    /// a value to begin with may be missing.
+    func testI2_whatAFileDoesNotSayIsAsItBegins() async throws {
+        struct Fewest: Encodable { let began, stopped: Date; let seconds: Int }
+        let desk = Desk(now: Date(timeIntervalSince1970: 1_798_900_000)), began = desk.now - 3000, stopped = desk.now
+        let files = SealedFiles(folder: desk.drawer.folder, keys: desk.drawer.keys)
+        await files.unlock(toWrite: true)
+        try files.save(try await deidentified(["Client: Fine."]), Fewest(began: began, stopped: stopped, seconds: 2880), as: UUID())
+        await desk.reopen()
+        XCTAssertEqual(kinds(desk), [], "it is taken for damaged")
+        XCTAssertEqual(desk.model.recent.sessions.first?.details, KeptSession.Details(began: began, stopped: stopped, seconds: 2880))
+    }
+
     // MARK: I3: seven days
+
+    /// Back after a break: what went that was never handed off is said once,
+    /// in Recent, until it has been read.
+    func testI3_whatWentWithoutEverBeingHandedOffIsSaid() async throws {
+        let desk = Desk(now: Date())
+        await desk.sessions(4)
+        desk.model.newSession()
+        handOff(desk.model.recent.sessions[3].id, desk)
+        desk.model.recent.addTag("Intake", to: desk.model.recent.sessions[0].id)
+        desk.model.delete(desk.model.recent.sessions[2].id)
+        XCTAssertEqual(desk.model.recent.missed, 0, "one deleted by hand counts")
+        await desk.isKept()
+
+        desk.now += 8 * day
+        // It outlasts a look that didn't go as far as Recent.
+        for launch in 1...2 {
+            await desk.reopen()
+            XCTAssertEqual(desk.model.recent.sessions, [])
+            XCTAssertEqual(desk.model.recent.missed, 2, "launch \(launch): two of four weren't handed off or deleted by hand")
+        }
+        XCTAssertEqual(kinds(desk), [], "it isn't trouble")
+        desk.model.showRecent()
+        let screen = await desk.screen()
+        let line = screen.text.split(separator: "\n").first { $0.contains("handed off") && $0.contains("2 ") }.map(String.init) ?? ""
+        XCTAssertTrue(line.contains("deleted") && line.contains("7 days"), "Recent doesn't say so: \(screen.text)")
+        XCTAssertFalse(screen.text.contains("Intake"), "a tag is still known")
+        await screen.pressExpected("Dismiss")
+        XCTAssertEqual(desk.model.recent.missed, 0)
+        XCTAssertFalse(screen.text.contains(line), "it is still there")
+        await desk.reopen()
+        XCTAssertEqual(desk.model.recent.missed, 0, "it is back after it was read")
+    }
+
+    func testI3_whatWentIsSaidUntilTheNextOneIsKept() async throws {
+        let desk = Desk(now: Date())
+        await desk.sessions(1)
+        desk.now += 8 * day
+        XCTAssertEqual(desk.model.recent.missed, 0)
+        desk.model.newSession()     // it was open until now
+        XCTAssertEqual(desk.model.recent.missed, 1)
+        await desk.another()
+        await desk.isKept()
+        XCTAssertEqual(desk.model.recent.missed, 0)
+        XCTAssertFalse(desk.defaults.written.isEmpty, "nothing was stored, so this shows less")
+        await desk.reopen()
+        XCTAssertEqual(desk.model.recent.missed, 0)
+    }
+
+    /// One whose names are still in it isn't encrypted, or on the disk at all.
+    func testF3_theListClaimsNothingThatIsUntrueOfAnEntry() async throws {
+        let desk = Desk()
+        await desk.sessions(1)
+        desk.detector.fail(with: Stopped())
+        await desk.another()
+        let m = desk.model!
+        await waitUntil("it to fail") { m.recent.sessions.first.map { m.recent.state(of: $0) } == .namesLeft }
+        for deletesHandedOff in [false, true] {
+            desk.defaults.set(deletesHandedOff, forKey: SessionSettings.Key.deletesHandedOff)
+            m.showRecent()
+            let said = await desk.screen().text
+            XCTAssertTrue(said.contains("Names not removed"), "the entry isn't there, so this shows nothing: \(said)")
+            XCTAssertFalse(said.contains("Names removed"), said)
+            XCTAssertTrue(said.contains("encrypted"), said)
+            XCTAssertTrue(said.contains("If Relay is closed then"), said)
+        }
+    }
 
     func testI3_everyTranscriptGoesSevenDaysAfterStop() async throws {
         for handedOff in [false, true] {
@@ -1260,7 +1363,7 @@ import XCTest
         let place = library.appending(path: "Application Support/Soapcap Relay/recent")
         try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
         try Data("sealed".utf8).write(to: place.appending(path: "one"))
-        let uninstaller = Uninstaller(bundleID: "test.soapcap-relay", library: library, app: library.appending(path: "none"), systemCache: nil,
+        let uninstaller = Uninstaller(bundleID: AppIdentity.released.bundleID, library: library, app: library.appending(path: "none"), systemCache: nil,
                                       deleteKey: { order.append(FileManager.default.fileExists(atPath: place.path) ? "the key" : "too late"); try desk.drawer.keys.deleteKey() },
                                       dropSettings: { _ in }, resetPermissions: { _ in })
         XCTAssertTrue(uninstaller.summary.localizedCaseInsensitiveContains("transcripts"), "it doesn't say that they go")
@@ -1304,10 +1407,42 @@ import XCTest
         defer { try? FileManager.default.removeItem(at: library) }
         let place = library.appending(path: "Application Support/Soapcap Relay/recent")
         try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
-        let uninstaller = Uninstaller(bundleID: "test.soapcap-relay", library: library, app: library, systemCache: nil,
+        let uninstaller = Uninstaller(bundleID: AppIdentity.released.bundleID, library: library, app: library, systemCache: nil,
                                       deleteKey: { throw KeyStoreError.refused("Locked.") }, dropSettings: { _ in }, resetPermissions: { _ in })
         uninstaller.removeData()
         XCTAssertFalse(FileManager.default.fileExists(atPath: place.path))
+    }
+
+    func testI12_whatWouldNotGoIsSaid() async throws {
+        let library = FileManager.default.temporaryDirectory.appending(path: "relay-uninstall-\(UUID().uuidString)")
+        let support = library.appending(path: "Application Support/Soapcap Relay"), place = support.appending(path: "recent")
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: place.path)
+            try? FileManager.default.removeItem(at: library)
+        }
+        for (what, stuck, keyGoes, binned) in [("all gone", false, true, true), ("the app itself", false, true, false),
+                                               ("transcripts", true, true, true), ("transcripts and the key", true, false, true),
+                                               ("the key", false, false, true), ("all of it", true, false, false)] {
+            try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+            try Data("sealed".utf8).write(to: place.appending(path: "one.sealed"))
+            if stuck { try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: place.path) }
+            let uninstaller = Uninstaller(bundleID: AppIdentity.released.bundleID, library: library, app: library.appending(path: "none"), systemCache: nil,
+                                          deleteKey: { if !keyGoes { throw KeyStoreError.refused("Locked.") } }, dropSettings: { _ in }, resetPermissions: { _ in })
+            let watch = QuitWatch(yes: true)
+            var shown: [URL] = []
+            await UninstallButton.carryOut(uninstaller, bin: { _ in binned }, show: { shown = $0 })
+            watch.stop()
+            try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: place.path)
+
+            let said = zip(watch.questions, watch.details).map { "\($0) \($1)" }.joined(separator: " ")
+            XCTAssertEqual(watch.questions.count, !stuck && keyGoes && binned ? 0 : 1, "\(what): \(said)")
+            if stuck || !keyGoes { XCTAssertFalse(said.contains("is gone. Drag"), "\(what): it says that all is gone: \(said)") }
+            XCTAssertEqual(said.contains("encrypted"), stuck, "\(what): what is left is encrypted: \(said)")
+            XCTAssertEqual(said.contains("keychain"), !keyGoes, "\(what): \(said)")
+            XCTAssertEqual(said.contains("Drag Soapcap Relay itself"), !binned, "\(what): \(said)")
+            XCTAssertEqual(shown.map(\.lastPathComponent), stuck ? ["Soapcap Relay"] : [], "\(what): what Finder shows")
+        }
     }
 
     // MARK: I13
@@ -1315,8 +1450,9 @@ import XCTest
     /// A session nobody gave a place to keep things in keeps them in memory:
     /// forgetting to stand in for the real ones reaches nothing.
     func testI13_aSessionGivenNoPlaceKeepsNothing() async throws {
-        let home = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Soapcap Relay")
-        func there() -> [String] { (FileManager.default.enumerator(atPath: home.path)?.allObjects as? [String] ?? []).sorted() }
+        // The folder an app with this ID would use, and the released app's.
+        let homes = [AppIdentity.current.support, AppIdentity.released.support]
+        func there() -> [String] { homes.flatMap { (FileManager.default.enumerator(atPath: $0.path)?.allObjects as? [String] ?? []).sorted() } }
         let before = there(), desk = Desk()
         let m = SessionModel(pasteboard: desk.clipboard, makeCapture: { desk.call }, settings: SessionSettings(defaults: desk.defaults),
                              deidentifying: ModelDeidentifying(detector: desk.detector, setup: desk.setup), setup: desk.setup, checks: { [] })

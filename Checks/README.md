@@ -19,11 +19,11 @@ the one `SOAPCAP_DEIDENTIFY_MODEL` names, and say SKIP when there is none.
 `--notes` stops unless `RELAY_NOTES_MODEL` names the model to write with.
 
 **The checks are fixed.** `check.sh`, `Checks/` and `Tests/RelayTests/` are as
-they are at the tag `checks-v17`, and a run says so, and fails, when they
+they are at the tag `checks-v18`, and a run says so, and fails, when they
 aren't. When one looks wrong, write down why and leave it. The tests call the
 app by the names they were given (`Removal`, `DeidentifiedTranscript`,
 `HandoffText`, `SessionModel.handoffText`, `Launcher`, `AppDelegate.session`,
-`TestSession`, `RecentSessions`, `KeptSession`, `SealedFiles`, `KeyStore` and so
+`TestSession`, `AppIdentity`, `OnlyCopy`, `RecentSessions`, `KeptSession`, `SealedFiles`, `KeyStore` and so
 on), so those stay; what is behind them is free.
 Buttons are found by the names they had in the design's mockup, which isn't in
 this repository. The question on quitting is an `NSAlert` run with
@@ -45,7 +45,7 @@ window is counted instead, and the clipboard and settings are stand-ins.
 
 | ID | Checks |
 |---|---|
-| A1 | The built app's name, ID, program and signature; Soapcap's ID nowhere; its folder; who it is without an Info.plist |
+| A1 | The built app's name, ID, program and signature; Soapcap's ID nowhere; its folder, the one 0.1.0 made; who it is without an Info.plist; a build with another ID has its own folder and key, and uninstalling it leaves the released app's |
 | A2 | Launching, uninstalling and removing the model beside a made-up Soapcap leave that alone; no path of Soapcap's in the source; `removeRetired` gone; the real folder is the same after the run |
 | A3 | No text on any screen, in the source, help, credits or permission questions says plain "Soapcap", but for `allowed-soapcap.txt` |
 | B1 | No word of the note engine in the source, build, help or credits |
@@ -75,7 +75,7 @@ window is counted instead, and the clipboard and settings are stand-ins.
 | E3 | Real notes: sections in order, session line, no tokens, the risk, the plan's last sentence. Only with `--notes` |
 | F1 | Network code only in the download; known addresses only; a whole session asks nothing of the network |
 | F2 | File and log code only in the download, `save(to:)` and the one place that writes what was sealed; a whole session leaves no word of it to be read on disk or in settings |
-| F3 | Soapcap's claims are gone, and so is that nothing is saved; the new ones are in the help; the README, the help and the beta notice say that transcripts are kept encrypted, for how long, what happens while Relay is closed, and that removing names is best effort; a statement about a provider has its year |
+| F3 | Soapcap's claims are gone, and so is that nothing is saved; the new ones are in the help; the README, the help and the beta notice say that transcripts are kept encrypted, for how long, what happens while Relay is closed and to one that is open, and that removing names is best effort; nothing says that opening Relay deletes them, or that a word nobody removed is in no file; the list claims nothing that is untrue of an entry in it; a statement about a provider has its year |
 | G1 | The three steps' names. The rest is looked at in the pictures |
 | G2 | Every control in every state has a name |
 | G3 | The hour-long session opens, scrolls and is searched without a stall; its text is ready within a second |
@@ -84,8 +84,8 @@ window is counted instead, and the clipboard and settings are stand-ins.
 | H1 | In the running app: the Window menu has “Soapcap Relay” with Command-0, no menu has a new window, Command-W is there; closed on four screens, the window comes back by the menu, the Dock icon and the clock's menu, with the same session, screen and clipboard; Quit asks with it closed. A recording goes on without it |
 | H2 | A plain build, and one with `RELAY_TEST_SESSIONS=0`, holds no made-up session; a trial build holds all nine, and “Names to catch” has what it is for. In the running app the Test menu lists them by name and length, only from the Ready screen, and one chosen is de-identified by the real model; without them there is no such menu. `notarize.sh` refuses a trial build and sends a plain one. Nothing opens a file of the user's own |
 | I1 | The next session starts from the last one's transcript while its names are still being removed, and that changes nothing on its screen; two calls are never heard at once; both sides end before either is transcribed; names are removed one session at a time, in order |
-| I2 | The file, opened with the key the checks hold, has the transcript and its details and nothing else: no name that was replaced, no word removed by hand; nothing in it can be read without the key, and its name says nothing. Written once the names are out, and again at each removal, Undo and tag; an Undo that can't be written costs no file, unless another removed word is still in it. Only this account can look into the folder. After a new launch it is as it was left, but for Undo, and the next removal takes a new number |
-| I3 | To the second, seven days after Stop: at launch, while running and on waking, handed off or not. The open one goes when it is left. Files that can't be opened go by when they were written |
+| I2 | The file, opened with the key the checks hold, has the transcript and its details and nothing else: no name that was replaced, no word removed by hand; nothing in it can be read without the key, and its name says nothing. Written once the names are out, and again at each removal, Undo and tag; an Undo that can't be written costs no file, unless another removed word is still in it. Only this account can look into the folder. After a new launch it is as it was left, but for Undo, and the next removal takes a new number. A file of format 1, kept with the checks, still opens as it was; what a file doesn't say is as it begins |
+| I3 | To the second, seven days after Stop: at launch, while running and on waking, handed off or not. The open one goes when it is left. Files that can't be opened go by when they were written. How many went that were never handed off is said in Recent, with no tag or date, until that is dismissed or the next one is kept |
 | I4 | Over fifteen, saving a new one takes the oldest that were handed off, down to fifteen, passing over the open one; a hand-off takes none, and neither does writing one again; one still waiting never goes; one with its names in doesn't count |
 | I5 | Off at first; on, a day after the last copy or save, and never past the seven days |
 | I6 | One that failed or waits for the model is nowhere on the disk, can be read and tried again, can't be handed off, and holds up no other |
@@ -94,8 +94,9 @@ window is counted instead, and the clipboard and settings are stand-ins.
 | I9 | The folder is marked to be left out of backups before each write, and nothing is written where it can't be, or where the mark doesn't hold |
 | I10 | The model is let go when the last session is done, not between two, and after a test from Settings; with the real model, its memory comes back |
 | I11 | Trimmed, short, one spelling whatever the capitals; none ready-made; completed from those in use, in order, at most four; once in no transcript, in no file or setting either; never in a copy, a saved file, a file's name or the settings |
-| I12 | The key goes before the files, and the files even when the key won't; what was still being done leaves nothing behind, nor does a question about the key that was still open, or a key in the making; Quit doesn't ask again |
+| I12 | The key goes before the files, and the files even when the key won't; what was still being done leaves nothing behind, nor does a question about the key that was still open, or a key in the making; Quit doesn't ask again. What wouldn't go is said, and shown in Finder |
 | I13 | A session given no place keeps nothing on the disk; the keychain isn't asked before there is something to keep. In the source, only `App.swift` names the real keychain and folder, what keeps transcripts reads no clock, folder or settings of its own, and no test names the real ones. Relay's real folder is the same after the run |
+| I14 | With stand-ins: a second copy says that Relay is open and to quit that first, brings it up and goes; one from before the lock counts too; of eight started at once one stays; without a place for the lock Relay still opens. In the source, `main.swift` asks before anything else |
 
 ## What no check covers
 
@@ -116,6 +117,8 @@ window is counted instead, and the clipboard and settings are stand-ins.
 - **B3**, whether a reason in `REMOVED_TESTS.md` is a good one.
 - **The real keychain** (I9, I13): that the key is made, found again, works on
   this Mac only and is deleted. `LoginKeychain` is tried by hand.
+- **Two real copies** (I14): what macOS does when a second one is opened, and
+  that the first comes up.
 - **The list of recent transcripts**: its screens have tests of their own in
   `SoapcapUITests`, which B3 runs.
 - **I3** while the Mac really sleeps: the tests post what macOS posts on waking.

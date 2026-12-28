@@ -1,3 +1,4 @@
+import SoapcapCore
 import SoapcapDeidentify
 import XCTest
 @testable import SoapcapUI
@@ -34,7 +35,7 @@ import XCTest
     /// As it is made in the app, with only the places it works on stood in
     /// for: the names in them are its own.
     private func uninstaller(_ dropped: @escaping (String) -> Void = { _ in }) -> Uninstaller {
-        let u = Uninstaller(bundleID: Uninstaller.identity(of: bare()), library: library, app: root.appending(path: "Relay-stand-in"), systemCache: systemCache,
+        let u = Uninstaller(bundleID: AppIdentity(of: bare()).bundleID, library: library, app: root.appending(path: "Relay-stand-in"), systemCache: systemCache,
                             deleteKey: {}, dropSettings: dropped, resetPermissions: dropped)
         return u
     }
@@ -48,12 +49,26 @@ import XCTest
 
     func testA1_withoutAnInfoPlistItIsStillRelay() {
         XCTAssertNil(bare().bundleIdentifier)
-        XCTAssertEqual(Uninstaller.identity(of: bare()), "com.jukenzie.soapcap-relay")
+        XCTAssertEqual(AppIdentity(of: bare()), .released)
+        XCTAssertEqual(AppIdentity.released.bundleID, "com.jukenzie.soapcap-relay", "settings and the key go by it")
     }
 
+    /// 0.1.0 is in use: what it downloaded has to be found where it put it.
     func testA1_itsFolderIsItsOwn() {
-        XCTAssertTrue(ModelFiles.ownDirectory.path.hasSuffix("/Library/Application Support/Soapcap Relay/deidentify-model"), ModelFiles.ownDirectory.path)
-        XCTAssertEqual(uninstaller().models.lastPathComponent, "Soapcap Relay")
+        XCTAssertTrue(AppIdentity.released.support.path.hasSuffix("/Library/Application Support/Soapcap Relay"), AppIdentity.released.support.path)
+        XCTAssertEqual(ModelFiles.ownDirectory.path, AppIdentity.current.support.appending(path: "deidentify-model").path)
+        XCTAssertEqual(uninstaller().models.path, library.appending(path: "Application Support/Soapcap Relay").path)
+    }
+
+    /// Uninstalling a trial build must not cost the released app its key,
+    /// its transcripts or its model.
+    func testA1_aTrialBuildHasAFolderOfItsOwn() {
+        let trial = AppIdentity(bundleID: "com.jukenzie.soapcap-relay.trial")
+        XCTAssertNotEqual(trial.folder, AppIdentity.released.folder)
+        XCTAssertFalse(trial.support.path.hasPrefix(AppIdentity.released.support.path + "/"), "it is inside the other's")
+        let uninstaller = Uninstaller(bundleID: trial.bundleID, library: library, app: root, systemCache: systemCache, deleteKey: {}, dropSettings: { _ in }, resetPermissions: { _ in })
+        XCTAssertEqual(uninstaller.models.lastPathComponent, trial.folder)
+        XCTAssertEqual(uninstaller.places.filter { place in Self.relays.contains { root.appending(path: $0).path.hasPrefix(place.path + "/") } }, [], "places of the released app's")
     }
 
     func testA2_uninstallingLeavesSoapcapAlone() throws {

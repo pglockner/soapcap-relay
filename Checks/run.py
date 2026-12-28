@@ -16,7 +16,7 @@ import source
 import surface
 from swift_text import ROOT
 
-TAG = "checks-v17"
+TAG = "checks-v18"
 GUARDED = ("check.sh", "Checks", "Tests/RelayTests")
 REQUIREMENTS = {
     "A1": "its own name, ID, settings and folder", "A2": "Soapcap's own things are left alone", "A3": "never called plain Soapcap",
@@ -37,12 +37,12 @@ REQUIREMENTS = {
     "I4": "fifteen, but none still waiting", "I5": "a day after its hand-off, if chosen", "I6": "names not removed: in memory only",
     "I7": "storage that fails loses nothing silently", "I8": "none open during a recording", "I9": "left out of backups",
     "I10": "the model leaves memory", "I11": "tags stay in Relay", "I12": "uninstalling deletes the key first",
-    "I13": "the checks reach nothing real",
+    "I13": "the checks reach nothing real", "I14": "one copy at a time",
 }
 # What a pass leaves for a person.
 STILL = {"B3": "", "C5": "look at the pictures too", "D6": "try it by hand too", "D7": "look at the pictures too",
          "F3": "read the text by hand too", "G1": "the steps' names only; look at the pictures: ./check.sh --pictures DIR", "G4": "read them by hand too", "H1": "try it by hand too",
-         "I1": "try it on a real call too", "I9": "the key is tried by hand", "I10": "how much memory is measured by hand"}
+         "I1": "try it on a real call too", "I9": "the key is tried by hand", "I10": "how much memory is measured by hand", "I14": "try it with two real copies too"}
 WORKERS = max(4, (os.cpu_count() or 8) - 2)
 SOAPCAP = Path.home() / "Library/Application Support/Soapcap"
 RELAY = Path.home() / "Library/Application Support/Soapcap Relay"

@@ -144,6 +144,9 @@ final class FakeKeys: KeyStore, @unchecked Sendable {
     /// How many it was told to make, done or not.
     var begunMaking: Int { lock.withLock { begun } }
 
+    /// Puts a key there that was made some other time.
+    func put(_ key: SymmetricKey) { lock.withLock { held = key } }
+
     /// The key as it stands, whatever the keychain would say.
     var current: SymmetricKey? { lock.withLock { held } }
     /// How often it was asked for the key, and how many it made.
