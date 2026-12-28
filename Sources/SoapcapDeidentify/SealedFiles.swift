@@ -70,10 +70,9 @@ import os
     /// old one: while it can't be, nothing changes. A newer Relay's file
     /// doesn't count, since no key here would open it.
     public func unlock(toWrite: Bool, again: Bool = false) async {
-        var hasWaited = false
-        while let asking { await asking.value; hasWaited = true }
+        if let asking { return await asking.value }
         guard key == nil, !hasEnded.withLock({ $0 }) else { return }
-        if case .refused = lock, hasWaited || !again { return }
+        if case .refused = lock, !again { return }
         guard let hasFiles = all?.contains(where: { !isNewer($0) }) else { return }
         guard hasFiles || toWrite else { return lock = .closed }
         let work = Task {

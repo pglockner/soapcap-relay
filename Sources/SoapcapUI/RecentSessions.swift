@@ -286,7 +286,7 @@ import SoapcapDeidentify
                 for id in all where !known.contains(id) {
                     if let written = files.lastWritten(id), written + Self.longest <= now() { deleteFile(id) }
                 }
-                if !hasLooked || files.lock == .keyGone && needingOldKey == [] { Task { await read() } }
+                if !hasLooked || goneKeyIsMissedByNone { Task { await read() } }
             } else {
                 hasLooked = false
             }
@@ -307,6 +307,9 @@ import SoapcapDeidentify
     /// The files that can't be opened without the key that is gone. A newer
     /// Relay's aren't this one's to remove. Nil when nobody can tell.
     private var needingOldKey: [UUID]? { files?.all?.filter { files?.isNewer($0) == false } }
+
+    /// The key is gone and so are the files that needed it: a new one will do.
+    private var goneKeyIsMissedByNone: Bool { files?.lock == .keyGone && needingOldKey == [] }
 
     /// Opens what was kept. Done once, as Relay opens.
     func load() async {
@@ -351,7 +354,7 @@ import SoapcapDeidentify
         guard !hasEnded, let files, let session = self[id], let transcript = session.transcript else { return }
         guard files.lock == .open else {
             // Refused once, macOS isn't asked again until the person wants it to be.
-            if files.lock == .closed { Task { await read() } }
+            if files.lock == .closed || goneKeyIsMissedByNone { Task { await read() } }
             return tell()
         }
         do {
