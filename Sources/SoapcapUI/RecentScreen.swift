@@ -27,6 +27,13 @@ struct RecentScreen: View {
             ForEach(m.recent.notices, id: \.text) { notice in
                 NoticeRow(notice: notice) { Task { await m.recent.fix(notice.kind) } }
             }
+            if m.recent.missed > 0 {
+                HStack(spacing: 8) {
+                    Text(RecentSummary.missed(m.recent.missed)).font(.caption).foregroundStyle(.quiet)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Dismiss") { m.recent.dismissMissed() }.controlSize(.small)
+                }
+            }
             if m.recent.sessions.isEmpty, !isHidden {
                 VStack(spacing: 6) {
                     Text("No recent transcripts").font(.title3.weight(.semibold))

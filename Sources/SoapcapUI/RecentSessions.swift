@@ -32,8 +32,9 @@ import SoapcapDeidentify
     @Published private(set) var notices: [Notice] = []
     @Published private(set) var openID: UUID?
     /// How many went at seven days without ever being handed off, until that
-    /// has been read or another one is kept.
-    @Published private(set) var missed = 0
+    /// has been read or another one is kept. It outlasts quitting: Relay may
+    /// be opened again before anyone looks at the list.
+    @Published private(set) var missed: Int { didSet { if missed != oldValue { settings.missed = missed } } }
 
     /// Told of a session whose names have just come out.
     var namesAreOut: (UUID) -> Void = { _ in }
@@ -61,6 +62,7 @@ import SoapcapDeidentify
         self.files = files
         self.settings = settings
         self.now = now
+        missed = settings.missed
         queue = DeidentifyQueue(deidentifying)
         queue.words = { [weak self] in self?[$0]?.heard }
         queue.done = { [weak self] in self?.finish($0, $1) }
@@ -175,7 +177,7 @@ import SoapcapDeidentify
     }
 
     /// It has been read how many were missed.
-    func dismissMissed() {}
+    func dismissMissed() { missed = 0 }
 
     func delete(_ id: UUID) {
         guard self[id] != nil else { return }
@@ -281,6 +283,8 @@ import SoapcapDeidentify
         for session in sessions where session.id != openID {
             if goes(session) <= now() {
                 delete(session.id)
+                // One whose file wouldn't go counts when that does, at a later launch.
+                if session.details.handedOff == nil, !undeleted.contains(session.id) { missed += 1 }
             } else if session.isStored, files?.isThere(session.id) == false {
                 // Its file was deleted from outside.
                 delete(session.id)
@@ -370,7 +374,10 @@ import SoapcapDeidentify
         do {
             try files.save(transcript, session.details, as: id)
             change(id) { $0.onDisk = .asItStands }
-            if session.onDisk == .nothingYet { excess(with: 0).forEach { delete($0.id) } }
+            if session.onDisk == .nothingYet {
+                missed = 0
+                excess(with: 0).forEach { delete($0.id) }
+            }
         } catch {
             writeError = Self.reason(error)
             if session.onDisk == .tooMuch, (try? files.delete(id)) != nil { change(id) { $0.onDisk = .deleted } }

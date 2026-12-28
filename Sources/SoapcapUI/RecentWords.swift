@@ -174,6 +174,11 @@ struct RecentSummary {
         return waiting > 0 ? (.toHandOff, "\(waiting) to hand off") : nil
     }
 
+    /// What went at seven days that was never handed off, above the list.
+    static func missed(_ count: Int) -> String {
+        "\(count == 1 ? "1 transcript" : "\(count) transcripts") you hadn’t handed off \(count == 1 ? "was" : "were") deleted after 7 days."
+    }
+
     /// Beside the list's name.
     var count: String {
         "\(entries.count == 1 ? "1 transcript" : "\(entries.count) transcripts")\(waiting > 0 ? " · \(waiting) to hand off" : "")"

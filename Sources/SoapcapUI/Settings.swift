@@ -21,6 +21,9 @@ struct SessionSettings {
         static let betaNoticeSeen = "betaNoticeSeen"
         /// Whether a transcript goes a day after it was handed off.
         static let deletesHandedOff = "deletesHandedOff"
+        /// How many transcripts went without ever being handed off, until
+        /// that has been read. A number, and nothing of what they were.
+        static let missed = "missedTranscripts"
     }
 
     var defaults: UserDefaults = .standard
@@ -98,6 +101,11 @@ struct SessionSettings {
 
     /// Whether a transcript is deleted a day after its hand-off. Off at first.
     var deletesHandedOff: Bool { defaults.bool(forKey: Key.deletesHandedOff) }
+
+    var missed: Int {
+        get { defaults.object(forKey: Key.missed) as? Int ?? 0 }
+        nonmutating set { defaults.set(newValue as Any?, forKey: Key.missed) }
+    }
 }
 
 struct SettingsView: View {
