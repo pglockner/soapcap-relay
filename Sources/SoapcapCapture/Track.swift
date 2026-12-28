@@ -3,7 +3,7 @@ import SoapcapCore
 import Speech
 
 /// One audio source transcribed as one speaker.
-final class Track: @unchecked Sendable {
+final class Track: CaptureSide, @unchecked Sendable {
     let speaker: String
     private let source: AudioSource
     private let transcriber: SpeechTranscriber
@@ -12,6 +12,7 @@ final class Track: @unchecked Sendable {
     private let input = AsyncStream.makeStream(of: AnalyzerInput.self)
     private let lock = NSLock()
     private var paused = false
+    private var ended = false
     private var results: Task<[Segment], Never>?
 
     init(source: AudioSource, speaker: String, transcriber: SpeechTranscriber,
@@ -61,10 +62,15 @@ final class Track: @unchecked Sendable {
         set { lock.withLock { paused = newValue } }
     }
 
-    /// Stops the source, lets the recognizer finish what it has, and returns every segment.
-    func finish() async -> [Segment] {
+    func endInput() async {
+        guard lock.withLock({ defer { ended = true }; return !ended }) else { return }
         await source.stop()
         input.continuation.finish()
+    }
+
+    /// Stops the source if it still runs, lets the recognizer finish what it has, and returns every segment.
+    func finish() async -> [Segment] {
+        await endInput()
         // A track that never started has nothing to finish, and a recognizer
         // that was never started never says it has.
         guard let results else { return [] }

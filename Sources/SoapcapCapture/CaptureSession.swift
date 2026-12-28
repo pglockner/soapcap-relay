@@ -16,15 +16,28 @@ public struct LiveLine: Equatable, Sendable {
     }
 }
 
+/// One side of a session, heard and transcribed: a `Track`, or a stand-in in
+/// tests.
+protocol CaptureSide: AnyObject, Sendable {
+    var isPaused: Bool { get set }
+    /// Stops listening. What was heard is still to be transcribed.
+    func endInput() async
+    /// Every segment, once the recognizer is through what was heard.
+    func finish() async -> [Segment]
+}
+
 /// Captures the microphone and the Mac's audio output together and
 /// transcribes both on-device. No audio is stored.
 public final class CaptureSession: @unchecked Sendable {
     /// Lines as they are heard, from both sides, until `stop()`.
     public let live: AsyncStream<LiveLine>
     private let liveContinuation: AsyncStream<LiveLine>.Continuation
-    private var tracks: [Track] = []
+    private var sides: [any CaptureSide]
 
-    public init() {
+    public convenience init() { self.init(sides: []) }
+
+    init(sides: [any CaptureSide]) {
+        self.sides = sides
         (live, liveContinuation) = AsyncStream.makeStream(of: LiveLine.self)
     }
 
@@ -44,21 +57,29 @@ public final class CaptureSession: @unchecked Sendable {
         do {
             for track in made { try await track.start() }
         } catch {
-            for track in made { _ = await track.finish() }
+            _ = await Self.finish(made)
             throw error
         }
-        tracks = made
+        sides = made
     }
 
-    public func pause() { for track in tracks { track.isPaused = true } }
-    public func resume() { for track in tracks { track.isPaused = false } }
+    public func pause() { for side in sides { side.isPaused = true } }
+    public func resume() { for side in sides { side.isPaused = false } }
 
     /// Ends capture and returns both sides' segments, ready for `Transcript.render`.
     public func stop() async -> [Segment] {
-        var segments: [Segment] = []
-        for track in tracks { segments += await track.finish() }
-        tracks = []
+        let segments = await Self.finish(sides)
+        sides = []
         liveContinuation.finish()
+        return segments
+    }
+
+    /// Both sides stop listening before either is transcribed: the first one's
+    /// recognizer takes a moment, in which the other would still be heard.
+    private static func finish(_ sides: [any CaptureSide]) async -> [Segment] {
+        for side in sides { await side.endInput() }
+        var segments: [Segment] = []
+        for side in sides { segments += await side.finish() }
         return segments
     }
 }
