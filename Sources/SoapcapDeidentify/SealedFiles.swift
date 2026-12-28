@@ -170,7 +170,8 @@ import os
     /// Marks the folder each time something is written: whatever made it
     /// anew, or cleared the mark, nothing goes in without it.
     private func leaveOutOfBackups() throws {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // The files are sealed; nobody else need even see how many there are.
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         var place = folder, wanted = URLResourceValues()
         wanted.isExcludedFromBackup = true
         try place.setResourceValues(wanted)
