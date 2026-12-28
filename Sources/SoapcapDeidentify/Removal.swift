@@ -89,16 +89,27 @@ public struct Removal: Equatable, Sendable {
     private var ticked: Set<String> = []
     private var current = 0
     private var history: [Change] = []
+    /// What was taken out before this began, which can't be taken back.
+    private let earlier: Earlier
 
+    private struct Earlier: Equatable, Sendable {
+        let places: Int
+        /// The highest number a token of it has.
+        let highest: Int
+    }
+
+    /// A transcript that was kept has its earlier removals in it, as tokens.
     public init(_ transcript: DeidentifiedTranscript) {
         self.transcript = transcript
         turns = transcript.lines.map { Self.cut($0.words) }
+        let numbers = turns.joined().compactMap { $0.kind == .token ? $0.text.wholeMatch(of: /\[REMOVED_([0-9]+)\]/).flatMap { Int($0.1) } : nil }
+        earlier = Earlier(places: numbers.count, highest: numbers.max() ?? 0)
     }
 
     public func pieces(ofTurn turn: Int) -> [Piece] { turns.indices.contains(turn) ? turns[turn] : [] }
 
     /// How many places have been taken out by hand.
-    public var removedCount: Int { history.reduce(0) { $0 + $1.count } }
+    public var removedCount: Int { history.reduce(earlier.places) { $0 + $1.count } }
     public var canUndo: Bool { !history.isEmpty }
     /// The latest removal that can be taken back: what was asked for, and in
     /// how many places.
@@ -191,7 +202,7 @@ public struct Removal: Equatable, Sendable {
     public mutating func remove() {
         guard let asked, !asked.hits.isEmpty else { return }
         history.append(Change(lines: transcript.lines, phrase: asked.phrase, count: asked.hits.count))
-        let token = "[REMOVED_\(history.count)]"
+        let token = "[REMOVED_\(earlier.highest + history.count)]"
         // From the end of each turn, so that what comes before keeps its place.
         for run in asked.hits.reversed() {
             turns[run.turn].replaceSubrange(run.pieces, with: [Piece(text: token, kind: .token)])

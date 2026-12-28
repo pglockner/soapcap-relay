@@ -1,0 +1,204 @@
+import CryptoKit
+import Foundation
+
+/// The transcripts that are kept: a file each, sealed with a key from
+/// `keys`, in one folder that is left out of backups.
+///
+/// Sealing and opening are here, beside de-identifying, so that what is
+/// opened counts as de-identified: only a `DeidentifiedTranscript` can be
+/// sealed, and only what was sealed can be opened.
+///
+/// A file is a line that says what it is, with the format's number, and then
+/// AES-GCM over the rest. It is bound to that line and to its own name, so
+/// one session's file can't pass for another's.
+@MainActor public final class SealedFiles {
+    /// Whether the files can be read and written.
+    public enum Lock: Equatable, Sendable {
+        /// Nothing has needed the key yet.
+        case closed
+        case open
+        /// The key can't be had just now, and why. It may be fine.
+        case refused(String)
+        /// There are files, and the key to them is gone or doesn't work.
+        case keyGone
+    }
+
+    /// What a file held. Only this module makes one.
+    public struct Opened<Details> {
+        public let id: UUID
+        public let details: Details
+        public let transcript: DeidentifiedTranscript
+    }
+
+    /// Why a file can't be used.
+    public enum Problem: Error, Equatable {
+        /// Its key isn't at hand; see `lock`.
+        case locked
+        case damaged
+        /// A newer Relay made it, and may still want it.
+        case newer
+        /// The folder can't be kept out of backups, so nothing goes in it.
+        case notLeftOutOfBackups
+    }
+
+    public private(set) var lock = Lock.closed
+    private let folder: URL
+    private let keys: any KeyStore
+    private var key: SymmetricKey?
+    /// The question to the key store in hand, for whoever else asks meanwhile.
+    private var asking: Task<Void, Never>?
+
+    private static let title = "Soapcap Relay transcript ", format = 1
+    private static let ending = "sealed"
+
+    public init(folder: URL, keys: any KeyStore) {
+        self.folder = folder
+        self.keys = keys
+    }
+
+    // MARK: the key
+
+    /// Gets the key, away from the main thread: macOS may stop to ask the
+    /// person. With no files there is nothing to open, so the key store is
+    /// only asked when something is to be written. A new key is made only
+    /// where there are no files that would need the old one.
+    public func unlock(toWrite: Bool) async {
+        while let asking { await asking.value }
+        guard key == nil else { return }
+        let hasFiles = !all.isEmpty
+        guard hasFiles || toWrite else { return lock = .closed }
+        let work = Task {
+            (key, lock) = await Self.ask(keys, hasFiles: hasFiles)
+            asking = nil
+        }
+        asking = work
+        await work.value
+    }
+
+    private nonisolated static func ask(_ keys: any KeyStore, hasFiles: Bool) async -> (SymmetricKey?, Lock) {
+        await Task.detached {
+            do {
+                let there: SymmetricKey?
+                do { there = try keys.key() } catch KeyStoreError.useless { there = nil }
+                if let there { return (there, .open) }
+                return hasFiles ? (nil, .keyGone) : (try keys.makeKey(), .open)
+            } catch KeyStoreError.refused(let why) {
+                return (nil, .refused(why))
+            } catch {
+                return (nil, .refused(error.localizedDescription))
+            }
+        }.value
+    }
+
+    // MARK: the files
+
+    /// Every file there is, whether it can be opened or not.
+    public var all: [UUID] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == Self.ending }.compactMap { UUID(uuidString: $0.deletingPathExtension().lastPathComponent) }
+    }
+
+    public func exists(_ id: UUID) -> Bool { FileManager.default.fileExists(atPath: file(id).path) }
+
+    /// Whether a file was deleted. One that merely can't be seen, since the
+    /// folder can't be read just now, wasn't.
+    public func isGone(_ id: UUID) -> Bool {
+        do { _ = try FileManager.default.attributesOfItem(atPath: file(id).path) } catch CocoaError.fileReadNoSuchFile { return true } catch {}
+        return false
+    }
+
+    /// When a file was last written.
+    public func lastWritten(_ id: UUID) -> Date? {
+        try? FileManager.default.attributesOfItem(atPath: file(id).path)[.modificationDate] as? Date
+    }
+
+    /// Whether a newer Relay made it, which can be told without the key.
+    public func isNewer(_ id: UUID) -> Bool {
+        guard let file = try? FileHandle(forReadingFrom: file(id)) else { return false }
+        defer { try? file.close() }
+        return Self.number(of: (try? file.read(upToCount: 64)) ?? Data()).map { $0 > Self.format } ?? false
+    }
+
+    public func open<Details: Decodable>(_ id: UUID, as _: Details.Type) throws -> Opened<Details> {
+        guard let key else { throw Problem.locked }
+        guard let data = try? Data(contentsOf: file(id)), let number = Self.number(of: data) else { throw Problem.damaged }
+        guard number <= Self.format else { throw Problem.newer }
+        do {
+            let box = try AES.GCM.SealedBox(combined: data.dropFirst(Self.line.count))
+            let contents = try JSONDecoder().decode(Contents<Details>.self, from: AES.GCM.open(box, using: key, authenticating: Self.bound(id)))
+            return Opened(id: id, details: contents.details, transcript: contents.transcript.made)
+        } catch {
+            throw Problem.damaged
+        }
+    }
+
+    /// Seals a transcript, over an earlier one of the same name.
+    public func save(_ transcript: DeidentifiedTranscript, _ details: some Encodable, as id: UUID) throws {
+        guard let key else { throw Problem.locked }
+        try leaveOutOfBackups()
+        let contents = try JSONEncoder().encode(Contents(transcript: Words(transcript), details: details))
+        guard let sealed = try AES.GCM.seal(contents, using: key, authenticating: Self.bound(id)).combined else { throw Problem.damaged }
+        try (Self.line + sealed).write(to: file(id), options: .atomic)
+    }
+
+    /// Deletes a file. One that is gone already is no failure.
+    public func delete(_ id: UUID) throws {
+        do { try FileManager.default.removeItem(at: file(id)) } catch CocoaError.fileNoSuchFile {}
+    }
+
+    /// Marks the folder each time something is written: whatever made it
+    /// anew, or cleared the mark, nothing goes in without it.
+    private func leaveOutOfBackups() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var place = folder, wanted = URLResourceValues()
+        wanted.isExcludedFromBackup = true
+        try place.setResourceValues(wanted)
+        place.removeAllCachedResourceValues()
+        guard try place.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true else { throw Problem.notLeftOutOfBackups }
+    }
+
+    // MARK: the format
+
+    private func file(_ id: UUID) -> URL { folder.appending(path: "\(id.uuidString).\(Self.ending)") }
+
+    private static var line: Data { Data("\(title)\(format)\n".utf8) }
+
+    /// What a file's seal vouches for besides its contents.
+    private static func bound(_ id: UUID) -> Data { line + Data(id.uuidString.utf8) }
+
+    /// The number of the format a file is in; nil when it isn't Relay's.
+    private static func number(of data: Data) -> Int? {
+        guard data.starts(with: Data(title.utf8)), let end = data.prefix(64).firstIndex(of: UInt8(ascii: "\n")) else { return nil }
+        return Int(String(decoding: data[data.startIndex..<end].dropFirst(title.utf8.count), as: UTF8.self))
+    }
+
+    fileprivate struct Contents<Details> {
+        let transcript: Words
+        let details: Details
+    }
+
+    /// A transcript as it is written down. `DeidentifiedTranscript` itself
+    /// can't be decoded, or anything could be made into one.
+    fileprivate struct Words: Codable {
+        struct Line: Codable {
+            let speaker: SpeakerRole?
+            let words: String
+        }
+        let lines: [Line]
+        let summary: String
+        let namesFound: Bool
+
+        init(_ transcript: DeidentifiedTranscript) {
+            lines = transcript.lines.map { Line(speaker: $0.speaker, words: $0.words) }
+            summary = transcript.summary
+            namesFound = transcript.namesFound
+        }
+
+        var made: DeidentifiedTranscript {
+            DeidentifiedTranscript(lines: lines.map { .init(speaker: $0.speaker, words: $0.words) }, summary: summary, namesFound: namesFound)
+        }
+    }
+}
+
+extension SealedFiles.Contents: Encodable where Details: Encodable {}
+extension SealedFiles.Contents: Decodable where Details: Decodable {}
