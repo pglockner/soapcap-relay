@@ -200,8 +200,10 @@ import XCTest
         await desk.another()
         await pause(0.2)
         XCTAssertEqual(desk.drawer.files, [], "it is on the disk with its names in")
+        XCTAssertNotEqual(desk.model.session?.heard, "")
         desk.detector.hold(false)
         await desk.isKept()
+        XCTAssertEqual(desk.model.session?.heard, "", "what was heard is still in memory")
         XCTAssertEqual(desk.drawer.files.count, 1)
     }
 
@@ -222,6 +224,28 @@ import XCTest
         m.recent.removeTag("Intake", from: id)
         XCTAssertFalse(try words().contains("Intake"))
         XCTAssertEqual(desk.drawer.files.count, 1)
+    }
+
+    /// As on a full disk: a file can be deleted, and none can be written.
+    func testI2_aRemovedWordGoesFromTheDiskEvenIfNothingCanBeWritten() async throws {
+        let desk = Desk()
+        await desk.another()
+        await desk.isKept()
+        func deny(_ change: String) throws {
+            let chmod = try Process.run(URL(filePath: "/bin/chmod"), arguments: [change, "everyone deny add_file", desk.drawer.folder.path])
+            chmod.waitUntilExit()
+            XCTAssertEqual(chmod.terminationStatus, 0)
+        }
+        try deny("+a")
+        let m = desk.model!
+        m.removal?.type("Sam"); m.removal?.remove()
+        XCTAssertEqual(desk.drawer.files, [], "the file with the removed word is still there")
+        XCTAssertEqual(kinds(desk), [.notWritten])
+        XCTAssertTrue(m.wouldLoseSession, "quitting doesn't ask")
+        try deny("-a")
+        m.recent.sweep()
+        XCTAssertEqual(desk.drawer.files.count, 1)
+        XCTAssertFalse(m.wouldLoseSession)
     }
 
     func testI2_openedAgainItIsAsItWasLeftButForUndo() async throws {
@@ -396,8 +420,9 @@ import XCTest
         let m = desk.model!
         await waitUntil("fifteen to be kept") { m.recent.sessions.filter(\.isStored).count == 15 }
         m.newSession()
-        let first = try XCTUnwrap(m.recent.sessions.last { $0.isStored })
-        handOff(first.id, desk)
+        // More are handed off than have to go, or a wrong count wouldn't show.
+        let kept = m.recent.sessions.filter(\.isStored), first = kept[14]
+        for one in kept.suffix(4) { handOff(one.id, desk) }
         XCTAssertEqual(m.recent.sessions.count, 17)
         XCTAssertEqual(m.recent.nextToGo.map(\.id), [first.id])
         m.tryAgain(try XCTUnwrap(m.recent.sessions.last { !$0.isStored }).id)
