@@ -20,8 +20,10 @@ struct ContentView: View {
 
     init(path: String = Bundle.main.bundlePath) { self.path = path }
 
-    /// Nothing is being recorded, and there is no transcript.
+    /// Nothing is being recorded, there is no transcript on the screen, and
+    /// quitting would lose none that isn't saved.
     private var isBeforeASession: Bool {
+        if m.wouldLoseSession { return false }
         if needsNotice { return true }
         switch m.phase {
         case .idle: return true

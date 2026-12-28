@@ -60,8 +60,8 @@ import XCTest
         return session.id
     }
 
-    private func window(_ m: SessionModel) async -> OffScreen {
-        let screen = OffScreen(ContentView().environmentObject(m).defaultAppStorage(defaults), size: NSSize(width: 640, height: 600))
+    private func window(_ m: SessionModel, at path: String = "/Applications/Soapcap Relay.app") async -> OffScreen {
+        let screen = OffScreen(ContentView(path: path).environmentObject(m).defaultAppStorage(defaults), size: NSSize(width: 640, height: 600))
         await screen.settle(0.3)
         return screen
     }
@@ -109,6 +109,22 @@ import XCTest
         m.open(id)
         await screen.settle(0.3)
         XCTAssertTrue(said(screen).contains(latestNotSaved), said(screen))
+    }
+
+    /// Installing begins with quitting, which would lose what isn't saved.
+    func testTheLineAboutInstallingWaitsForWhatIsNotSaved() async throws {
+        let m = model()
+        let id = try await keep(m, hoursAgo: 1)
+        let screen = await window(m, at: NSHomeDirectory() + "/Downloads/Soapcap Relay.app")
+        XCTAssertTrue(said(screen).contains("Not installed yet. Quit"), said(screen))
+        allow(0o500)
+        m.recent.addTag("Intake", to: id)
+        await screen.settle(0.3)
+        XCTAssertFalse(said(screen).contains("Not installed yet. Quit"), said(screen))
+        allow(0o700)
+        m.recent.sweep()
+        await screen.settle(0.3)
+        XCTAssertTrue(said(screen).contains("Not installed yet. Quit"), said(screen))
     }
 
     /// With the key refused already, neither the row nor the strip may sound
