@@ -61,11 +61,13 @@ import Foundation
     /// Gets the key, away from the main thread: macOS may stop to ask the
     /// person. With no files there is nothing to open, so the key store is
     /// only asked when something is to be written. A new key is made only
-    /// where there are no files that would need the old one.
+    /// where the folder was looked into and has no files that would need the
+    /// old one: while it can't be, nothing changes. A newer Relay's file
+    /// doesn't count, since no key here would open it.
     public func unlock(toWrite: Bool) async {
         while let asking { await asking.value }
         guard key == nil else { return }
-        let hasFiles = !all.isEmpty
+        guard let hasFiles = all?.contains(where: { !isNewer($0) }) else { return }
         guard hasFiles || toWrite else { return lock = .closed }
         let work = Task {
             (key, lock) = await Self.ask(keys, hasFiles: hasFiles)
@@ -92,9 +94,13 @@ import Foundation
 
     // MARK: the files
 
-    /// Every file there is, whether it can be opened or not.
-    public var all: [UUID] {
-        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+    /// Every file there is, whether it can be opened or not. Nil when the
+    /// folder can't be looked into, which doesn't mean that it is empty.
+    public var all: [UUID]? {
+        let files: [URL]
+        do {
+            files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        } catch CocoaError.fileReadNoSuchFile { files = [] } catch { return nil }
         return files.filter { $0.pathExtension == Self.ending }.compactMap { UUID(uuidString: $0.deletingPathExtension().lastPathComponent) }
     }
 

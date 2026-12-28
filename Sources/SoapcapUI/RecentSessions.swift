@@ -11,7 +11,7 @@ import SoapcapDeidentify
 @MainActor final class RecentSessions: ObservableObject {
     /// Something about keeping transcripts that the person should know.
     struct Notice: Equatable {
-        enum Kind: Equatable { case refused, keyGone, notWritten, damaged, newer }
+        enum Kind: Equatable { case unreadable, refused, keyGone, notWritten, damaged, newer }
         let kind: Kind
         let text: String
         /// The button that does something about it, if one can; see `fix`.
@@ -44,6 +44,8 @@ import SoapcapDeidentify
     private var loading: Task<Void, Never>?
     private var wakes: AnyCancellable?
     private var hasEnded = false
+    /// Whether the folder has been looked into since it last couldn't be.
+    private var hasLooked = false
     /// Those whose file isn't as they are now, and why the last try failed.
     private var unwritten: Set<UUID> = []
     private var writeError = ""
@@ -270,16 +272,19 @@ import SoapcapDeidentify
         }
         if let files {
             undeleted.forEach(deleteFile)
-            damaged = damaged.filter(files.exists)
-            newer = newer.filter(files.exists)
-            // One that can't be opened doesn't say when its session stopped.
-            let known = Set(sessions.map(\.id))
-            for id in files.all where !known.contains(id) && !files.isNewer(id) {
-                if let written = files.lastWritten(id), written + Self.longest <= now() { deleteFile(id) }
+            damaged = damaged.filter { !files.isGone($0) }
+            if let all = files.all {
+                newer = Set(all.filter(files.isNewer))
+                // One that can't be opened doesn't say when its session stopped.
+                let known = Set(sessions.map(\.id)).union(newer)
+                for id in all where !known.contains(id) {
+                    if let written = files.lastWritten(id), written + Self.longest <= now() { deleteFile(id) }
+                }
+                if !hasLooked || files.lock == .keyGone && needingOldKey == [] { Task { await read() } }
+            } else {
+                hasLooked = false
             }
             if files.lock == .open { unwritten.forEach(write) }
-            // The last file that needed the lost key is gone: a new one will do.
-            if files.lock == .keyGone, files.all.isEmpty { Task { await read() } }
         }
         tell()
     }
@@ -293,6 +298,10 @@ import SoapcapDeidentify
 
     // MARK: the disk
 
+    /// The files that can't be opened without the key that is gone. A newer
+    /// Relay's aren't this one's to remove. Nil when nobody can tell.
+    private var needingOldKey: [UUID]? { files?.all?.filter { files?.isNewer($0) == false } }
+
     /// Opens what was kept. Done once, as Relay opens.
     func load() async {
         if loading == nil { loading = Task { await read() } }
@@ -303,9 +312,12 @@ import SoapcapDeidentify
         guard !hasEnded, let files else { return }
         await files.unlock(toWrite: !unwritten.isEmpty)
         guard !hasEnded else { return }
-        if files.lock == .open {
+        let all = files.all
+        hasLooked = all != nil
+        if files.lock == .open, let all {
             damaged = []; newer = []
-            for id in files.all where self[id] == nil {
+            // One that was to be deleted, and wouldn't go, doesn't come back.
+            for id in all where self[id] == nil && !undeleted.contains(id) {
                 do {
                     let kept = try files.open(id, as: KeptSession.Details.self)
                     insert(KeptSession(id: id, details: kept.details, transcript: kept.transcript, isStored: true))
@@ -365,11 +377,11 @@ import SoapcapDeidentify
             // The key may have come back, or another copy have made a new one.
             await files.unlock(toWrite: false)
             guard !hasEnded else { return }
-            if files.lock == .keyGone { files.all.forEach(deleteFile) }
+            if files.lock == .keyGone { needingOldKey?.forEach(deleteFile) }
             await read()
         case .damaged:
             damaged.forEach(deleteFile)
-        case .notWritten:
+        case .notWritten, .unreadable:
             sweep()
         case .newer:
             break
@@ -381,11 +393,19 @@ import SoapcapDeidentify
         guard !hasEnded, let files else { return }
         func count(_ n: Int, _ one: String, _ more: String) -> String { n == 1 ? "1 transcript \(one)" : "\(n) transcripts \(more)" }
         var all: [Notice] = []
+        let needingOldKey = needingOldKey
+        if needingOldKey == nil {
+            all.append(Notice(kind: .unreadable, text: "Relay can't look into the folder your transcripts are kept in just now, and keeps trying. Any not saved are lost when you quit.", fix: "Try again"))
+        }
         switch files.lock {
         case .refused(let why):
             all.append(Notice(kind: .refused, text: "Relay can't get the key to your transcripts from the keychain, so it can't open earlier ones, and new ones are lost when you quit. \(why)", fix: "Try again"))
+        case .keyGone where needingOldKey == nil:
+            all += notices.filter { $0.kind == .keyGone }       // as it was when it could be told
+        case .keyGone where needingOldKey == []:
+            break
         case .keyGone:
-            all.append(Notice(kind: .keyGone, text: "\(count(files.all.count, "from earlier can't be opened: its key is", "from earlier can't be opened: their key is")) no longer on this Mac. Until you remove them, new ones are lost when you quit.", fix: "Remove them"))
+            all.append(Notice(kind: .keyGone, text: "\(count(needingOldKey?.count ?? 0, "from earlier can't be opened: its key is", "from earlier can't be opened: their key is")) no longer on this Mac. Until you remove them, new ones are lost when you quit.", fix: "Remove them"))
         case .open where !(unwritten.isEmpty && undeleted.isEmpty):
             all.append(Notice(kind: .notWritten, text: "Relay can't save or delete transcripts on this Mac just now, and keeps trying. Any not saved are lost when you quit. \(writeError)", fix: "Try again"))
         case .open, .closed:
