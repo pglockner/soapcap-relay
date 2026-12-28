@@ -8,7 +8,8 @@ import XCTest
 /// The app itself, run in the test's own process with its real menus and its
 /// real window, which is never put on the screen: what would show a window
 /// is counted instead. The clipboard is a stand-in, settings aren't written,
-/// and the home folder is the one check.sh made.
+/// nothing is kept, so no keychain is asked for a key, and the home folder is
+/// the one check.sh made.
 ///
 /// Running an app never returns, so each test here ends its process, and has
 /// to be run alone, as check.sh does.
@@ -57,7 +58,7 @@ import XCTest
             for state in ["ready", "the transcript", "a word picked", "Hand off, copied"] {
                 switch state {
                 case "ready": break
-                case "the transcript": m.elapsed = 3180; m.removal = Removal(made); m.phase = .transcript
+                case "the transcript": m.show(made, seconds: 3180)
                 case "a word picked": m.removal?.type("Zebulon"); m.removal?.remove(); m.removal?.type("Marrakesh")
                 default: m.go(to: .handoff); m.service = .copyOnly; m.handOff()
                 }
@@ -187,6 +188,7 @@ import XCTest
         let name = self.name
         try XCTSkipIf(ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] == nil, "it has to have a home folder of its own; run it with check.sh")
         Self.keepOffTheScreen()
+        AppDelegate.makeSession = { SessionModel() }
         if let bundle {
             let main: @convention(block) (AnyClass) -> Bundle = { _ in bundle }
             Self.replace(object_getClass(Bundle.self), "mainBundle", with: main)

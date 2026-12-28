@@ -1,3 +1,4 @@
+import SoapcapCapture
 import SoapcapCore
 import SoapcapDeidentify
 import SoapcapNote
@@ -17,7 +18,7 @@ import XCTest
     case searchFound = "transcript-search", searchInside = "transcript-search-inside-words", searchNothing = "transcript-search-nothing"
     case joinedWord = "transcript-joined-word-offered", otherWriting = "transcript-written-another-way", manyOffers = "transcript-more-than-four-offers"
     case removed = "transcript-removed", noNames = "transcript-no-names", notDeidentified = "transcript-not-deidentified"
-    case downloading = "transcript-model-downloading", discardAsked = "transcript-discard-question"
+    case downloading = "transcript-model-downloading", deleteAsked = "transcript-delete-question", removingNames = "transcript-removing-names"
     case handoff, handoffClaude = "handoff-claude", handoffCopyOnly = "handoff-copy-only", handoffDAP = "handoff-dap", handoffNoPrompt = "handoff-no-prompt"
     case accountAsked = "handoff-account-question", copied = "handoff-copied", silentSide = "handoff-silent-side", silentNoPrompt = "handoff-silent-side-no-prompt"
     case settings, help, betaNotice = "beta-notice", acknowledgements, reportAProblem = "report-a-problem"
@@ -66,9 +67,17 @@ import XCTest
                                ModelSetup.check(state: desk.setup.state)])
             return await window()
         case .recording, .paused:
-            m.phase = self == .paused ? .paused : .recording
-            m.elapsed = 754
-            m.liveLines = [.init(speaker: "Therapist", text: "How has your sleep been?", isFinal: true), .init(speaker: "Client", text: "Better, mostly", isFinal: false)]
+            m.start()
+            for _ in 0..<50 where m.phase != .recording { try? await Task.sleep(nanoseconds: 20_000_000) }
+            desk.now += 754
+            m.tick()
+            for line in [LiveLine(speaker: "Therapist", text: "How has your sleep been?", isFinal: true), LiveLine(speaker: "Client", text: "Better, mostly", isFinal: false)] { desk.call.hear(line) }
+            for _ in 0..<50 where m.liveLines.count < 2 { try? await Task.sleep(nanoseconds: 20_000_000) }
+            if self == .paused { m.pause() }
+            return await window()
+        case .removingNames:
+            desk.detector.hold(true)
+            await desk.reach()
             return await window()
         case .working:
             m.phase = .working("De-identifying the transcript…")
@@ -105,7 +114,7 @@ import XCTest
         case .searchNothing: m.removal?.type("Priya")
         case .removed: m.removal?.type("Sam"); m.removal?.remove()
         case .downloading: desk.stall(); await screen.press("download")
-        case .discardAsked: await screen.press("Discard")
+        case .deleteAsked: await screen.press("Delete")
         case .handoff, .handoffClaude, .handoffCopyOnly, .handoffDAP, .handoffNoPrompt, .accountAsked, .copied, .silentSide, .silentNoPrompt:
             await screen.press("Hand off")
             if self == .handoffClaude { m.service = .claude }

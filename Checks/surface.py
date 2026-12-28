@@ -2,8 +2,8 @@
 
 Read from the compiler's own list of a module's public symbols, so it holds
 however the source is written: a DeidentifiedTranscript comes only from
-de-identifying, or from a Removal that was given one, and the hand-off text
-only from a DeidentifiedTranscript.
+de-identifying, from a Removal that was given one, or from a file in which one
+was sealed, and the hand-off text only from a DeidentifiedTranscript.
 """
 import json
 import re
@@ -13,7 +13,7 @@ from pathlib import Path
 
 from swift_text import ROOT
 
-SOURCES = {"Deidentifier.transcript(_:)", "Removal.transcript"}
+SOURCES = {"Deidentifier.transcript(_:)", "Removal.transcript", "SealedFiles.Opened.transcript"}
 
 
 def symbols(module):
@@ -57,6 +57,14 @@ def problems():
             found.append(f"{name} can be changed from outside: {text}")
         if name.startswith("DeidentifiedTranscript.") and kind == "swift.method" and "mutating" in text:
             found.append(f"{name} changes a DeidentifiedTranscript")
+        if name.startswith("SealedFiles.Opened.") and kind == "swift.init":
+            found.append(f"anything can pass for a file that was opened: {text}")
+        if name == "SealedFiles.Opened.transcript" and re.search(r"\bvar\b", text) and can_be_set("SoapcapDeidentify", name):
+            found.append(f"{name} can be changed from outside: {text}")
+        # What is sealed is a de-identified transcript, and the words come from nowhere else.
+        if name.startswith("SealedFiles.") and kind == "swift.method" and re.search(r"\b(save|seal|write|add|keep)\w*\(", text) and (
+                "DeidentifiedTranscript" not in text or re.search(r":\s*(String|Substring|Data|LabeledText)\b", text)):
+            found.append(f"something not de-identified can be sealed: {text}")
         if name.startswith("Removal.") and kind == "swift.init" and s["pathComponents"][1].startswith("init") and "DeidentifiedTranscript" not in text:
             found.append(f"a Removal is made from something else: {text}")
     names = {s["identifier"]["precise"]: ".".join(s["pathComponents"]) for s in graph["symbols"]}

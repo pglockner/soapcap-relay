@@ -35,7 +35,7 @@ import XCTest
     /// for: the names in them are its own.
     private func uninstaller(_ dropped: @escaping (String) -> Void = { _ in }) -> Uninstaller {
         let u = Uninstaller(bundleID: Uninstaller.identity(of: bare()), library: library, app: root.appending(path: "Relay-stand-in"), systemCache: systemCache,
-                            dropSettings: dropped, resetPermissions: dropped)
+                            deleteKey: {}, dropSettings: dropped, resetPermissions: dropped)
         return u
     }
 

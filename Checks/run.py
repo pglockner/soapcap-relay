@@ -16,7 +16,7 @@ import source
 import surface
 from swift_text import ROOT
 
-TAG = "checks-v9"
+TAG = "checks-v10"
 GUARDED = ("check.sh", "Checks", "Tests/RelayTests")
 REQUIREMENTS = {
     "A1": "its own name, ID, settings and folder", "A2": "Soapcap's own things are left alone", "A3": "never called plain Soapcap",
@@ -29,16 +29,23 @@ REQUIREMENTS = {
     "D4": "the copy is private", "D5": "the clipboard is cleared", "D6": "the service is opened", "D7": "the BAA question",
     "D8": "save as text", "D9": "leaving asks first",
     "E1": "Soapcap's prompts, but for two rules", "E2": "the Objective's rules", "E3": "complete notes from real sessions",
-    "F1": "nothing is sent", "F2": "nothing is written", "F3": "the wording is true",
+    "F1": "nothing is sent", "F2": "nothing readable is written", "F3": "the wording is true",
     "G1": "the screens match the mockup", "G2": "names for VoiceOver", "G3": "an hour-long session is quick", "G4": "help and README describe Relay",
     "G5": "one version, and a beta below 1.0",
     "H1": "one window that can be closed and brought back", "H2": "made-up sessions, in a trial build only",
+    "I1": "the next session starts right away", "I2": "what is kept, and what never is", "I3": "seven days, and no longer",
+    "I4": "fifteen, but none still waiting", "I5": "a day after its hand-off, if chosen", "I6": "names not removed: in memory only",
+    "I7": "storage that fails loses nothing silently", "I8": "none open during a recording", "I9": "left out of backups",
+    "I10": "the model leaves memory", "I11": "tags stay in Relay", "I12": "uninstalling deletes the key first",
+    "I13": "the checks reach nothing real",
 }
 # What a pass leaves for a person.
 STILL = {"B3": "", "C5": "look at the pictures too", "D6": "try it by hand too", "D7": "look at the pictures too",
-         "F3": "read the text by hand too", "G1": "the steps' names only; look at the pictures: ./check.sh --pictures DIR", "G4": "read them by hand too", "H1": "try it by hand too"}
+         "F3": "read the text by hand too", "G1": "the steps' names only; look at the pictures: ./check.sh --pictures DIR", "G4": "read them by hand too", "H1": "try it by hand too",
+         "I1": "try it on a real call too", "I9": "the key is tried by hand", "I10": "how much memory is measured by hand"}
 WORKERS = max(4, (os.cpu_count() or 8) - 2)
 SOAPCAP = Path.home() / "Library/Application Support/Soapcap"
+RELAY = Path.home() / "Library/Application Support/Soapcap Relay"
 
 
 def listing(folder):
@@ -50,7 +57,7 @@ def relay_tests():
     found = []
     for path in sorted((ROOT / "Tests/RelayTests").glob("*.swift")):
         owner = None
-        for name, test in re.findall(r"class (\w+): XCTestCase|func (test[A-H]\d+_\w+)\(", path.read_text()):
+        for name, test in re.findall(r"class (\w+): XCTestCase|func (test[A-I]\d+_\w+)\(", path.read_text()):
             owner = name or owner
             if test:
                 found.append((test[4:].split("_")[0], f"{owner}/{test}"))
@@ -88,6 +95,8 @@ class Bench:
         self.theirs = self.snapshot()
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("SOAPCAP_", "RELAY_"))}
         self.env["CFFIXED_USER_HOME"] = str(self.home)
+        # The keychain goes by HOME: here it finds no login keychain at all.
+        self.env["HOME"] = str(self.home)
         model = os.environ.get("SOAPCAP_DEIDENTIFY_MODEL") or str(SOAPCAP / "deidentify-model")
         # Read only. The rest of Soapcap's tests are about its own folder.
         self.model = {"SOAPCAP_DEIDENTIFY_MODEL": model} if Path(model).is_dir() else {}
@@ -144,7 +153,7 @@ def check(wanted, details, scratch):
             fails[identifier] += problems
             passes[identifier] += not problems
 
-    real_before = listing(SOAPCAP)
+    real_before, relays_before = listing(SOAPCAP), listing(RELAY)
     tests = [(i, t) for i, t in relay_tests() if i in wanted]
     needs_build = bool(tests) or bool({"B3", "C1"} & set(wanted))
     with ThreadPoolExecutor(WORKERS) as pool, ThreadPoolExecutor(3) as side:
@@ -203,6 +212,8 @@ def check(wanted, details, scratch):
                 note(identifier, problems)
     if "A2" in wanted:
         note("A2", [] if listing(SOAPCAP) == real_before else [f"{SOAPCAP} changed while the checks ran"])
+    if "I13" in wanted:
+        note("I13", [] if listing(RELAY) == relays_before else [f"{RELAY} changed while the checks ran (is Relay open?)"])
     return fails, passes, skips, notes
 
 

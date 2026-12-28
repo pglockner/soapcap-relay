@@ -1,3 +1,4 @@
+import CryptoKit
 import SoapcapCapture
 import SoapcapCore
 import SoapcapDeidentify
@@ -6,25 +7,39 @@ import XCTest
 @testable import SoapcapUI
 
 // Everything a check would otherwise reach outside itself for: a call, the
-// de-identification model, settings, the clipboard and other apps.
+// de-identification model, settings, the clipboard, the keychain, the folder
+// transcripts are kept in, the time and other apps.
 
-/// A call in which `segments` were said.
+/// A call in which `segments` were said. One stands in for every session of
+/// a desk's, so it sees when two of them listen at once.
 final class FakeCall: Capturing {
-    let live = AsyncStream<LiveLine> { $0.finish() }
+    private(set) var live = AsyncStream<LiveLine> { $0.finish() }
+    private var lines: AsyncStream<LiveLine>.Continuation?
     var segments: [Segment]
     private(set) var starts = 0
     private(set) var stops = 0
+    /// Whether one session began to listen before the last had finished.
+    private(set) var overlapped = false
+    private var isListening = false
     /// While true, what was heard is still being worked out.
     var isSlowToStop = false
 
     init(_ segments: [Segment]) { self.segments = segments }
 
-    func start(micLabel: String, systemLabel: String, locale: Locale, echoCancellation: Bool) async throws { starts += 1 }
+    func start(micLabel: String, systemLabel: String, locale: Locale, echoCancellation: Bool) async throws {
+        starts += 1
+        if isListening { overlapped = true }
+        isListening = true
+        (live, lines) = AsyncStream.makeStream(of: LiveLine.self)
+    }
+    func hear(_ line: LiveLine) { lines?.yield(line) }
     func pause() {}
     func resume() {}
     func stop() async -> [Segment] {
         stops += 1
         while isSlowToStop { try? await Task.sleep(nanoseconds: 10_000_000) }
+        lines?.finish()
+        isListening = false
         return segments
     }
 
@@ -44,15 +59,24 @@ final class WordDetector: PIIDetector, @unchecked Sendable {
     private var words: [String: String]
     private var error: (any Error)?
     private var read: [String] = []
+    private var held = false
+    private var reading = 0, most = 0
 
     init(_ words: [String: String] = [:]) { self.words = words }
 
     /// Everything it was given to read.
     var texts: [String] { lock.withLock { read } }
     func fail(with error: (any Error)?) { lock.withLock { self.error = error } }
+    /// While held, whatever it is given to read waits.
+    func hold(_ on: Bool) { lock.withLock { held = on } }
+    /// The most texts it was ever reading at once.
+    var atOnce: Int { lock.withLock { most } }
 
     func spans(in text: String) async throws -> [Span] {
-        let (words, error) = lock.withLock { read.append(text); return (self.words, self.error) }
+        lock.withLock { read.append(text); reading += 1; most = max(most, reading) }
+        defer { lock.withLock { reading -= 1 } }
+        while lock.withLock({ held }) { try? await Task.sleep(nanoseconds: 5_000_000) }
+        let (words, error) = lock.withLock { (self.words, self.error) }
         if let error { throw error }
         return words.flatMap { word, label -> [Span] in
             var spans: [Span] = [], from = text.startIndex
@@ -85,6 +109,66 @@ final class WatchedDefaults: UserDefaults {
     override func removeObject(forKey key: String) { values[key] = nil }
 }
 
+/// A keychain in memory.
+final class FakeKeys: KeyStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var held: SymmetricKey?
+    private var trouble: KeyStoreError?
+    private var asked = 0, makings = 0
+
+    func key() throws -> SymmetricKey? {
+        try lock.withLock {
+            asked += 1
+            if let trouble { throw trouble }
+            return held
+        }
+    }
+    func makeKey() throws -> SymmetricKey {
+        try lock.withLock {
+            if case .refused = trouble { throw trouble! }
+            let fresh = SymmetricKey(size: .bits256)
+            (held, trouble, makings) = (fresh, nil, makings + 1)
+            return fresh
+        }
+    }
+    func deleteKey() throws { lock.withLock { held = nil } }
+
+    /// The key as it stands, whatever the keychain would say.
+    var current: SymmetricKey? { lock.withLock { held } }
+    /// How often it was asked for the key, and how many it made.
+    var looks: Int { lock.withLock { asked } }
+    var made: Int { lock.withLock { makings } }
+    func fail(with trouble: KeyStoreError?) { lock.withLock { self.trouble = trouble } }
+}
+
+/// Where a desk keeps its transcripts: a folder of its own, gone with it,
+/// and the key to them. Two desks with one of these are two copies of Relay,
+/// or one that was opened again.
+final class Drawer {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "relay-kept-\(UUID().uuidString)/recent")
+    let keys = FakeKeys()
+
+    deinit {
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+        try? FileManager.default.removeItem(at: folder.deletingLastPathComponent())
+    }
+
+    var files: [URL] { ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).sorted { $0.path < $1.path } }
+
+    /// What a file holds, opened by the format the spec gives: a line that
+    /// names it, then AES-GCM over the rest, bound to that line and the name.
+    func contents(of file: URL) throws -> [String: Any] {
+        let data = try Data(contentsOf: file), key = try XCTUnwrap(keys.current, "there is no key")
+        let line = Data("Soapcap Relay transcript 1\n".utf8)
+        XCTAssertTrue(data.starts(with: line), "it doesn't say what it is")
+        let name = file.deletingPathExtension().lastPathComponent
+        let opened = try AES.GCM.open(AES.GCM.SealedBox(combined: data.dropFirst(line.count)), using: key, authenticating: line + Data(name.utf8))
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: opened) as? [String: Any])
+    }
+
+    func date(_ file: URL, _ date: Date) throws { try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path) }
+}
+
 /// Fails a check that goes online: nothing asked of the network gets there.
 final class NoNetwork: URLProtocol {
     nonisolated(unsafe) static var asked: [URL] = []
@@ -105,6 +189,13 @@ final class NoNetwork: URLProtocol {
     let call: FakeCall
     let setup: ModelSetup
     private(set) var model: SessionModel!
+    /// The keychain and the folder for kept transcripts.
+    let drawer: Drawer
+    /// How often a running app looks for what is due.
+    var lookEvery: TimeInterval = 60
+    /// Makes the model, where a check has to see it come and go.
+    private let makeDetector: (() -> any PIIDetector)?
+    private var recent: RecentSessions { model.recent }
 
     /// What is in the model's folder.
     var files = ModelFiles.Presence.complete
@@ -132,8 +223,12 @@ final class NoNetwork: URLProtocol {
     nonisolated static let names = ["Bob": "FIRST_NAME"]
 
     init(_ lines: [String] = Desk.bob, finding names: [String: String] = Desk.names, defaults: WatchedDefaults = WatchedDefaults(),
-         files: ModelFiles.Presence = .complete, wasInstalled: Bool = true) {
+         files: ModelFiles.Presence = .complete, wasInstalled: Bool = true, drawer: Drawer = Drawer(), now: Date? = nil,
+         detector makeDetector: (() -> any PIIDetector)? = nil) {
         self.defaults = defaults
+        self.drawer = drawer
+        self.makeDetector = makeDetector
+        if let now { self.now = now }
         self.files = files
         detector = WordDetector(names)
         call = FakeCall(FakeCall.segments(lines))
@@ -163,17 +258,67 @@ final class NoNetwork: URLProtocol {
 
     /// A session as the app makes one; another one is the app opened again.
     func make() -> SessionModel {
-        let detector = detector
+        let detector = detector, makeDetector = makeDetector ?? { detector }
         return SessionModel(
             pasteboard: clipboard, makeCapture: { [call] in call }, now: { [weak self] in self?.now ?? Date() },
             settings: SessionSettings(defaults: defaults),
-            deidentifying: ModelDeidentifying(detector: detector, setup: setup), setup: setup,
+            deidentifying: ModelDeidentifying(detector: makeDetector(), setup: setup), setup: setup,
             launcher: Launcher(appURL: { [weak self] in self?.appsAskedFor.append($0); return self?.installed[$0] },
                                openApp: { [weak self] in self?.openedApps.append($0); self?.noteClipboard() },
                                openPage: { [weak self] in self?.openedPages.append($0); self?.noteClipboard() }),
             fixer: Checkup.Fixer(open: { _ in }, askForMicrophone: { [weak self] in await self?.askForPermission() },
                                  askForCallAudio: { [weak self] in await self?.askForPermission() }),
+            files: SealedFiles(folder: drawer.folder, keys: drawer.keys), lookEvery: lookEvery,
             checks: { [weak self] in await self?.look() ?? [] })
+    }
+
+    /// Quits, and opens the app again.
+    func reopen() async {
+        model.endEverything()
+        model = make()
+        await model.recent.load()
+    }
+
+    /// Hears one session after another, each a minute long and `apart` from
+    /// the last, and waits until every one is kept. The first is the oldest.
+    func sessions(_ count: Int, apart: TimeInterval = 3600, file: StaticString = #filePath, line: UInt = #line) async {
+        for _ in 0..<count {
+            await another(file: file, line: line)
+            now += apart
+        }
+        await isKept(file: file, line: line)
+    }
+
+    /// One more session, started from wherever the app is, up to its transcript.
+    func another(_ lines: [String]? = nil, seconds: Double = 60, file: StaticString = #filePath, line: UInt = #line) async {
+        if let lines { call.segments = FakeCall.segments(lines) }
+        let m = model!, begun = call.starts
+        m.start()
+        await waitUntil("recording", file: file, line: line) { m.phase == .recording && self.call.starts == begun + 1 }
+        now += seconds
+        m.stop()
+        await waitUntil("the transcript", file: file, line: line) { m.phase == .transcript }
+    }
+
+    /// Waits until every session's names are out and it is on the disk.
+    func isKept(file: StaticString = #filePath, line: UInt = #line) async {
+        await waitUntil("every session to be kept", file: file, line: line) { !recent.sessions.isEmpty && recent.sessions.allSatisfy(\.isStored) }
+    }
+
+    /// Quits as macOS has it: the delegate is asked, and told when the app
+    /// goes.
+    func quit(saying yes: Bool) async -> (asked: Int, left: Bool) {
+        let watch = QuitWatch(yes: yes)
+        AppDelegate.session = model
+        defer { AppDelegate.session = nil; watch.stop() }
+        let delegate = AppDelegate()
+        let answer = delegate.applicationShouldTerminate(NSApplication.shared)
+        if answer == .terminateLater { await waitUntil("an answer to macOS, which is waiting to quit") { watch.replies.count == 1 } }
+        // Anything set going though the app stays shows a moment later.
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        let left = answer == .terminateNow || watch.replies == [true]
+        if left { delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification)) }
+        return (watch.questions.count, left)
     }
 
     private func look() async -> [Check] {

@@ -139,6 +139,10 @@ def c1_only_deidentified():
     found += in_code(r"@testable\s+import", message="gets around what a module keeps to itself")
     found += in_code(r"(class|struct|actor|enum|extension)\s+\w+[^{]*\bPIIDetector\b[^{]*\{", {"OpenMedDetector.swift"}, "is a second detector")
     found += in_code(r"\bunsafeBitCast\b|\bwithUnsafe\w*", {"OpenMedDetector.swift", *(p.name for p in swift("Sources/SoapcapCapture"))}, "gets around the types")
+    # Only what the de-identifying module sealed itself can be opened as a transcript.
+    found += in_code(r"\b(AES\.GCM|AES\.KeyWrap|ChaChaPoly|SealedBox|HPKE)\b", {"SealedFiles.swift"}, "seals or opens something")
+    if not (ROOT / "Sources/SoapcapDeidentify/SealedFiles.swift").is_file():
+        found.append("Sources/SoapcapDeidentify/SealedFiles.swift isn't there: sealing belongs in the module that de-identifies")
     # Text put on a clipboard: the hand-off, and a problem report.
     found += in_code(r"\.(setString|writeObjects|setData|declareTypes|setPropertyList)\(", {"SessionModel.swift", "ProblemReport.swift"}, "puts something on a clipboard")
     return found
@@ -255,15 +259,15 @@ def f1_nothing_is_sent():
     return found
 
 
-def f2_nothing_is_written():
+def f2_nothing_readable_is_written():
     downloads = {"ModelInstaller.swift", "Fetcher.swift"}
     writes = (r"\.write\(to(File)?:|\bcreateFile\(|FileHandle\(for(Writing|Updating)|\bfopen\(|\bNSKeyedArchiver\b|\bOutputStream\("
               r"|\bAVAudioRecorder\b|AVAudioFile\(forWriting|\bExtAudioFile\w*|\bAVAssetWriter\b|\bAudioFileCreate\w*|\bAVCaptureAudioFileOutput\b"
               r"|\bNSPersistentContainer\b|\bModelContainer\b|\bsqlite3_\w+|@SceneStorage|\.replaceItem\w*\(")
-    found = in_code(writes, downloads | {"SessionModel.swift"}, "writes to disk")
-    model = split(read("Sources/SoapcapUI/SessionModel.swift"))[0]
-    if len(re.findall(writes, model)) > 1:
-        found.append("Sources/SoapcapUI/SessionModel.swift: writes to disk in more places than save(to:)")
+    found = in_code(writes, downloads | {"SessionModel.swift", "SealedFiles.swift"}, "writes to disk")
+    for path, only in (("Sources/SoapcapUI/SessionModel.swift", "save(to:)"), ("Sources/SoapcapDeidentify/SealedFiles.swift", "the one that writes what was sealed")):
+        if len(re.findall(writes, split(read(path))[0])) > 1:
+            found.append(f"{path}: writes to disk in more places than {only}")
     found += in_code(r"(?<![\w.])(print|debugPrint|dump|NSLog|os_log|syslog)\(|\bLogger\(|\bOSLog\b", message="can put a session in a log")
     return found
 
@@ -276,7 +280,10 @@ def f3_true_wording():
            r"(nothing|never|not|n[o']t) (ever )?leaves? (your|the|this) Mac(?![^.]*\b(until|unless|except)\b)",
            r"sessions? stays? on (this|your) Mac(?![^.]*\b(until|unless|except)\b)",
            r"\b(is|are|being|fully|it's) (HIPAA[- ]compliant|anonymous|anonymized)\b",
-           r"(note|draft) (is|are) (written|drafted|made) on (this|your) Mac"]
+           r"(note|draft) (is|are) (written|drafted|made) on (this|your) Mac",
+           # True until transcripts were kept.
+           r"nothing is saved unless", r"text is written only when", r"(is|are) gone when you start a new",
+           r"(only|just) (held|kept) in memory(?![^.]*\b(until|if|names|undo|removed)\b)"]
     for name, text in texts:
         flat = re.sub(r"\s+", " ", text)
         found += [f"{name}: no longer true: “…{flat[max(0, m.start() - 30):m.end() + 30]}…”" for o in old for m in re.finditer(o, flat, re.I)]
@@ -290,6 +297,12 @@ def f3_true_wording():
     found += [f"{HELP}: doesn't say {what}" for what, rule in must.items() if not re.search(rule, help_text, re.I)]
     if not re.search(r"\bBAA\b", said):
         found.append("no screen mentions a BAA")
+    kept = {"that transcripts are kept encrypted": r"\bencrypted\b", "for how long": r"\b(7|seven) days\b",
+            "that one due while Relay is closed goes when it is next opened": r"\bnext open|\bopened next|\bnext time (you|Relay)",
+            "that removing names is best effort": r"best[- ]effort"}
+    notice = " ".join(text for path, _, strings in app_source() if path.name == "Beta.swift" for _, text in strings)
+    for name, text in [*texts, ("Beta.swift", notice)]:
+        found += [f"{name}: doesn't say {what}" for what, rule in kept.items() if not re.search(rule, re.sub(r"\s+", " ", text), re.I)]
     # What a provider does or offers changes, so it says when it was so.
     provider, claim = r"\b(ChatGPT|OpenAI|Claude|Anthropic)\b", r"\b(BAA|HIPAA|retain|retention|train(s|ed|ing)? (on|its)|zero data)\b"
     parts = [(name, p) for name, text in texts for p in re.split(r"\n\s*\n|\n[-*] ", text)]
@@ -373,15 +386,47 @@ def h2_no_other_way_in():
     return found + grep(r"^[^#]*RELAY_TEST_SESSIONS=(?!0\b)", scripts, message="makes a trial build")
 
 
+# I. Recent transcripts
+
+TESTS = sorted((ROOT / "Tests").rglob("*.swift"))
+
+
+def i13_only_the_app_names_the_real_ones():
+    """The key store, the folder and the clock are given to whatever keeps
+    transcripts, and App.swift alone gives the real ones."""
+    found = in_code(r"\bLoginKeychain\(", {"App.swift"}, "is the real keychain")
+    found += in_code(r"\bSec(Item|Keychain|Access)\w*\(", {"LoginKeychain.swift"}, "reaches the real keychain")
+    found += in_code(r"\bSealedFiles\(", {"App.swift"}, "chooses where transcripts are kept")
+    for path, code, _ in app_source():
+        if path.name in ("SealedFiles.swift", "RecentSessions.swift", "KeptSession.swift", "Recording.swift", "DeidentifyQueue.swift"):
+            for rule, what in ((r"\bDate\(\)|\bDate\.now\b|(?<![\w.])\.now\b", "asks the real clock"), (r"\.applicationSupportDirectory\b|\bhomeDirectory\w*|\bURL\.\w+Directory\b", "finds a real folder"),
+                               (r"UserDefaults\.standard|@AppStorage", "reads the real settings")):
+                found += [f"{where(path, code.count(chr(10), 0, m.start()) + 1)}: {m.group(0)} {what}" for m in re.finditer(rule, code)]
+    app = split(read("Sources/SoapcapUI/App.swift"))[0]
+    if not re.search(r"\bSealedFiles\(", app) or not re.search(r"\bLoginKeychain\(", app):
+        found.append("Sources/SoapcapUI/App.swift: doesn't give the session a place to keep transcripts")
+    if not re.search(r"deleteKey:\s*\{[^}]*\bLoginKeychain\(", app):
+        found.append("Sources/SoapcapUI/App.swift: uninstalling isn't given the real key to delete")
+    # None of these belongs in a test, whatever it stands for there.
+    for path in TESTS:
+        code = split(path.read_text())[0]
+        for m in re.finditer(r"\bLoginKeychain\b|\bSec(Item|Keychain|Access)\w*|\bUserDefaults\.standard\.(set|remove)\w*\(|\bAppDelegate\.makeSession\(|\bNSPasteboard\.general\b|\bUninstaller\.ofTheApp\b", code):
+            if m.group(0).startswith("UserDefaults") and "VolatileDomain" in code[m.end() - 1:m.end() + 30]:
+                continue
+            found.append(f"{where(path, code.count(chr(10), 0, m.start()) + 1)}: a test reaches {m.group(0).rstrip('(')}")
+    return found
+
+
 CHECKS = {
     "A1": [a1_its_own_id], "A2": [a2_nothing_of_soapcaps], "A3": [a3_its_own_name],
     "B1": [b1_no_note_engine], "B2": [b2_script_adds_no_helper, b2_starts_no_program],
     "C1": [c1_only_deidentified, c1_report_knows_no_session], "C3": [c3_raw_text_cannot_be_selected], "C5": [c5_the_view_takes_clicks],
     "D5": [d_quit_knows_the_session], "D8": [d8_one_way_to_save], "D9": [d_quit_knows_the_session],
     "E1": [e1_soapcaps_but_for_two_rules],
-    "F1": [f1_nothing_is_sent], "F2": [f2_nothing_is_written], "F3": [f3_true_wording],
+    "F1": [f1_nothing_is_sent], "F2": [f2_nothing_readable_is_written], "F3": [f3_true_wording],
     "G4": [g4_leftovers, g4_credits_match], "G5": [g5_version],
     "H1": [h1_the_clock_leads_back], "H2": [h2_no_other_way_in],
+    "I13": [i13_only_the_app_names_the_real_ones],
 }
 
 if __name__ == "__main__":

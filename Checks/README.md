@@ -19,19 +19,23 @@ the one `SOAPCAP_DEIDENTIFY_MODEL` names, and say SKIP when there is none.
 `--notes` stops unless `RELAY_NOTES_MODEL` names the model to write with.
 
 **The checks are fixed.** `check.sh`, `Checks/` and `Tests/RelayTests/` are as
-they are at the tag `checks-v9`, and a run says so, and fails, when they
+they are at the tag `checks-v10`, and a run says so, and fails, when they
 aren't. When one looks wrong, write down why and leave it. The tests call the
 app by the names they were given (`Removal`, `DeidentifiedTranscript`,
 `HandoffText`, `SessionModel.handoffText`, `Launcher`, `AppDelegate.session`,
-`TestSession` and so on), so those stay; what is behind them is free.
+`TestSession`, `RecentSessions`, `KeptSession`, `SealedFiles`, `KeyStore` and so
+on), so those stay; what is behind them is free.
 Buttons are found by the names they had in the design's mockup, which isn't in
 this repository. The question on quitting is an `NSAlert` run with
 `runModal()`, which the checks answer without showing it. The made-up sessions
 are files of their own in a trial build, and “Names to catch” has that in its
 file's name.
 
-Nothing here touches the real clipboard, settings, microphone, network or
-Soapcap's folder, and no window is shown: screens are drawn and read in a
+Nothing here touches the real clipboard, settings, keychain, microphone,
+network, or Soapcap's or Relay's own folder. The keychain, the folder
+transcripts are kept in and the clock are handed to the app by the checks; only
+`App.swift` names the real ones, and the tests run with a home folder in which
+macOS finds no login keychain. No window is shown: screens are drawn and read in a
 window that never comes up. For H1 and H2 the app itself is run, in the
 test's own process, with its real menus and window; whatever would show a
 window is counted instead, and the clipboard and settings are stand-ins.
@@ -47,9 +51,9 @@ window is counted instead, and the clipboard and settings are stand-ins.
 | B1 | No word of the note engine in the source, build, help or credits |
 | B2 | A clean copy builds with `./build.sh`; one program in the app, signed, with its icon and Metal library |
 | B3 | Every test of Soapcap's passes and says what it said, or is in `REMOVED_TESTS.md` with its reason; in recording, transcribing and de-identifying none may be gone |
-| C1 | By the compiler's list of public symbols, a hand-off text comes only from de-identifying; no other way out in the source; Report a Problem copies and opens nothing of a session, before de-identifying, after it or while recording |
+| C1 | By the compiler's list of public symbols, a hand-off text comes only from de-identifying, or from a file in which such a text was sealed; only the module that de-identifies seals and opens; no other way out in the source; Report a Problem copies and opens nothing of a session, before de-identifying, after it or while recording |
 | C2 | A session is de-identified whatever the settings say; no switch for it |
-| C3 | A model that is missing, damaged or failing: the transcript stays, it says why, the fix works, and nothing gets out |
+| C3 | A model that is missing, damaged or failing: the transcript stays, it says why, the fix works, and nothing gets out; it outlasts the next session, and deleting it or quitting asks |
 | C4 | Setup asks for the model; Start warns without it; a permission answered after Start leaves the recording on the screen and running |
 | C5 | Finding and removing words, from a table of cases and over the hour-long session; whole words are found from one letter on, and words that only contain what is typed are offered from three; removed words are gone from the screen, the copy and the file; words joined to the one asked for ("Smith-Jones"), a phrase's names, and the same letters written another way ("Mc Donald") are offered, the last also with names thrown together at random; a phrase in small letters offers its own words where nothing else is found; the bar shows four offers and how many more |
 | C6 | Labels are roles from a list, whatever is stored; nowhere to type one |
@@ -61,17 +65,17 @@ window is counted instead, and the clipboard and settings are stand-ins.
 | D2 | The text equals the saved examples; the length is the session's; No prompt is the transcript and nothing else, and is remembered |
 | D3 | A silent side, either one, is warned of and told to the AI; with No prompt it is only warned of |
 | D4 | On a test clipboard: marked private, and for this Mac only, with a prompt or without |
-| D5 | Cleared on request, on New session, on Quit and when a word is removed or put back, unless something else was copied since; Clear clipboard stays whichever format is chosen; the app is given the session it clears for |
+| D5 | Cleared on request, on deleting its transcript, on Quit and when a word of it is removed or put back, unless something else was copied since; left alone when the transcript is left, the next session starts or another transcript changes; Clear clipboard stays whichever format is chosen; the app is given the session it clears for |
 | D6 | With stand-ins: the app if installed, else the website, nothing added to the address; Copy only opens nothing |
 | D7 | Asked once for each service, remembered; the reminder stays |
 | D8 | The file is the text; a failed save says so; no second way to save |
-| D9 | Discard, New session and Quit ask, until the text as it stands was handed off or saved. Quit also while recording, paused or transcribing; Cancel leaves everything as it was |
+| D9 | New session asks nothing and loses nothing; Delete always asks. Quit asks while recording, paused or transcribing, and about a transcript that isn't on the disk; about one that is kept it doesn't, handed off or not; Cancel leaves everything as it was. Copied or saved counts as handed off, in any format, until the transcript changes |
 | E1 | DAP and BIRP are Soapcap's but for two rules: a token is never reprinted, not even after a title, and medication is written about only as it was said. Any other difference fails. SOAP is one prompt with four sections |
 | E2 | The SOAP prompt is the one saved with the tests, word for word |
 | E3 | Real notes: sections in order, session line, no tokens, the risk, the plan's last sentence. Only with `--notes` |
 | F1 | Network code only in the download; known addresses only; a whole session asks nothing of the network |
-| F2 | File and log code only in the download and `save(to:)`; a whole session leaves nothing on disk or in settings |
-| F3 | Soapcap's claims are gone, the new ones are in the help, and a statement about a provider has its year |
+| F2 | File and log code only in the download, `save(to:)` and the one place that writes what was sealed; a whole session leaves no word of it to be read on disk or in settings |
+| F3 | Soapcap's claims are gone, and so is that nothing is saved; the new ones are in the help; the README, the help and the beta notice say that transcripts are kept encrypted, for how long, what happens while Relay is closed, and that removing names is best effort; a statement about a provider has its year |
 | G1 | The three steps' names. The rest is looked at in the pictures |
 | G2 | Every control in every state has a name |
 | G3 | The hour-long session opens, scrolls and is searched without a stall; its text is ready within a second |
@@ -79,6 +83,19 @@ window is counted instead, and the clipboard and settings are stand-ins.
 | G5 | `VERSION` is X.Y.Z, whichever it is, and the built app says the same; below 1.0 the app and the README call it a beta |
 | H1 | In the running app: the Window menu has “Soapcap Relay” with Command-0, no menu has a new window, Command-W is there; closed on four screens, the window comes back by the menu, the Dock icon and the clock's menu, with the same session, screen and clipboard; Quit asks with it closed. A recording goes on without it |
 | H2 | A plain build, and one with `RELAY_TEST_SESSIONS=0`, holds no made-up session; a trial build holds all nine, and “Names to catch” has what it is for. In the running app the Test menu lists them by name and length, only from the Ready screen, and one chosen is de-identified by the real model; without them there is no such menu. `notarize.sh` refuses a trial build and sends a plain one. Nothing opens a file of the user's own |
+| I1 | The next session starts from the last one's transcript while its names are still being removed, and that changes nothing on its screen; two calls are never heard at once; both sides end before either is transcribed; names are removed one session at a time, in order |
+| I2 | The file, opened with the key the checks hold, has the transcript and its details and nothing else: no name that was replaced, no word removed by hand; nothing in it can be read without the key, and its name says nothing. Written once the names are out, and again at each removal, Undo and tag. After a new launch it is as it was left, but for Undo, and the next removal takes a new number |
+| I3 | To the second, seven days after Stop: at launch, while running and on waking, handed off or not. The open one goes when it is left. Files that can't be opened go by when they were written |
+| I4 | Over fifteen, saving a new one takes the oldest that were handed off, down to fifteen, passing over the open one; a hand-off takes none; one still waiting never goes; one with its names in doesn't count |
+| I5 | Off at first; on, a day after the last copy or save, and never past the seven days |
+| I6 | One that failed or waits for the model is nowhere on the disk, can be read and tried again, can't be handed off, and holds up no other |
+| I7 | A locked keychain, a key that is gone or useless, five kinds of damaged file, a newer Relay's file, a folder that can't be written to, two copies at once: what each says, that nothing is lost or deleted unasked, that no new key is made while old files need the old one, and that each is put right |
+| I8 | While recording, paused or transcribing none can be opened, and none stays open |
+| I9 | The folder is marked to be left out of backups before each write |
+| I10 | The model is let go when the last session is done, not between two, and after a test from Settings |
+| I11 | Trimmed, short, one spelling whatever the capitals; offered while in use; never in a copy, a saved file, a file's name or the settings |
+| I12 | The key goes before the files, and the files even when the key won't; what was still being done leaves nothing behind; Quit doesn't ask again |
+| I13 | A session given no place keeps nothing on the disk; the keychain isn't asked before there is something to keep. In the source, only `App.swift` names the real keychain and folder, what keeps transcripts reads no clock, folder or settings of its own, and no test names the real ones. Relay's real folder is the same after the run |
 
 ## What no check covers
 
@@ -97,4 +114,9 @@ window is counted instead, and the clipboard and settings are stand-ins.
 - **D6** with the real ChatGPT and Claude, and **E3** in ChatGPT.
 - **F3 and G4**, whether the texts read well and are true beyond those words.
 - **B3**, whether a reason in `REMOVED_TESTS.md` is a good one.
+- **The real keychain** (I9, I13): that the key is made, found again, works on
+  this Mac only and is deleted. `LoginKeychain` is tried by hand.
+- **The list of recent transcripts**: its screens have their own checks once
+  they are built.
+- **I3** while the Mac really sleeps: the tests post what macOS posts on waking.
 - A real call, macOS's permission questions, and Relay beside Soapcap.
