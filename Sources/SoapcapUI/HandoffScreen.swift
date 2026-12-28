@@ -154,11 +154,16 @@ struct HandoffScreen: View {
 
     private var saveButton: some View { Button("Save as text…", action: save) }
 
+    /// Named for the day the session began where the Mac is.
+    static func fileName(for began: Date, in zone: TimeZone = .current) -> String {
+        "Session \(began.formatted(Date.ISO8601FormatStyle(dateSeparator: .dash, timeZone: zone).year().month().day())).txt"
+    }
+
     private func save() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.plainText]
         panel.message = "Tags aren’t in the file."
-        panel.nameFieldStringValue = "Session \((m.session?.details.began ?? Date()).formatted(.iso8601.year().month().day().dateSeparator(.dash))).txt"
+        panel.nameFieldStringValue = Self.fileName(for: m.session?.details.began ?? Date())
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try m.save(to: url) } catch { saveError = error.localizedDescription }
     }
