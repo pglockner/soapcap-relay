@@ -66,8 +66,8 @@ from a session.
 
 - Audio is never written to disk. Relay keeps recent transcripts on this Mac,
   encrypted, with names removed (best effort) and any tags you added. Each is
-  deleted after 7 days: one that is open then, when you leave it, and one due
-  while Relay is closed, when you next open Relay. Ones you've handed off can go
+  deleted after 7 days. If you have it open then, it goes when you leave it; if
+  Relay is closed then, when you next open Relay. Ones you've handed off can go
   sooner.
 - The kept transcripts are left out of Time Machine. Their key is in the login
   keychain, which is backed up, but the key works on this Mac only.
