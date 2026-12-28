@@ -5,6 +5,7 @@ import SoapcapDeidentify
 struct KeptSession: Identifiable, Equatable {
     /// What is written down beside the transcript. Nothing in here may hold
     /// what was heard, or a word that was removed.
+    /// Read by `init(from:)` below, so whatever is added has to be added there.
     struct Details: Codable, Equatable {
         var began: Date
         var stopped: Date
@@ -62,5 +63,22 @@ struct KeptSession: Identifiable, Equatable {
             guard self == .asItStands || self == .older else { return }
             self = takingOut ? .tooMuch : .older
         }
+    }
+}
+
+extension KeptSession.Details {
+    /// Whatever has a value to begin with may be missing, as what a later
+    /// version adds is from an earlier one's file. Left to Swift, that would
+    /// make the file unreadable, and Relay call it damaged.
+    init(from decoder: any Decoder) throws {
+        let kept = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(began: kept.decode(Date.self, forKey: .began), stopped: kept.decode(Date.self, forKey: .stopped),
+                      seconds: kept.decode(Int.self, forKey: .seconds))
+        lineTimes = try kept.decodeIfPresent([Int].self, forKey: .lineTimes) ?? lineTimes
+        pauses = try kept.decodeIfPresent([SessionPause].self, forKey: .pauses) ?? pauses
+        silentSide = try kept.decodeIfPresent(SpeakerRole.self, forKey: .silentSide)
+        oneSidedNotice = try kept.decodeIfPresent(String.self, forKey: .oneSidedNotice) ?? oneSidedNotice
+        tags = try kept.decodeIfPresent([String].self, forKey: .tags) ?? tags
+        handedOff = try kept.decodeIfPresent(Date.self, forKey: .handedOff)
     }
 }
