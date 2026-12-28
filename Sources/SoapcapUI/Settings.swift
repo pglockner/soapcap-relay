@@ -19,6 +19,8 @@ struct SessionSettings {
         static let echoCancellation = "echoCancellation"
         /// The last version whose beta notice was acknowledged.
         static let betaNoticeSeen = "betaNoticeSeen"
+        /// Whether a transcript goes a day after it was handed off.
+        static let deletesHandedOff = "deletesHandedOff"
     }
 
     var defaults: UserDefaults = .standard
@@ -93,6 +95,9 @@ struct SessionSettings {
     /// Whether the microphone is heard through echo cancellation, which keeps
     /// what the speakers play out of your side. Read as a session starts.
     var echoCancellation: Bool { defaults.object(forKey: Key.echoCancellation) as? Bool ?? true }
+
+    /// Whether a transcript is deleted a day after its hand-off. Off at first.
+    var deletesHandedOff: Bool { defaults.bool(forKey: Key.deletesHandedOff) }
 }
 
 struct SettingsView: View {
@@ -184,7 +189,7 @@ struct SettingsView: View {
             Section {
                 UninstallButton(session: session)
             } footer: {
-                Text("Removes the model Soapcap Relay downloaded, its settings and its permissions, then moves Soapcap Relay to the Trash. It asks first.")
+                Text("Removes the model Soapcap Relay downloaded, your recent transcripts, its settings and its permissions, then moves Soapcap Relay to the Trash. It asks first.")
                     .foregroundStyle(.secondary)
             }
         }

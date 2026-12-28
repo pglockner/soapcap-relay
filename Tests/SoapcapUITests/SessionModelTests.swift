@@ -49,20 +49,20 @@ final class SessionModelTests: XCTestCase {
     // MARK: pure logic
 
     func testAnInProgressLineIsReplacedUntilItIsFinal() {
-        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, deidentifying: deidentifier)
-        m.heard(LiveLine(speaker: "Client", text: "I", isFinal: false))
-        m.heard(LiveLine(speaker: "Therapist", text: "mm", isFinal: false))
-        m.heard(LiveLine(speaker: "Client", text: "I slept", isFinal: false))
-        m.heard(LiveLine(speaker: "Client", text: "I slept well.", isFinal: true))
-        m.heard(LiveLine(speaker: "Client", text: "Then", isFinal: false))
-        XCTAssertEqual(m.liveLines.map(\.text), ["I slept well.", "mm", "Then"])
+        let r = Recording(capture: FakeCapture(), mic: "Therapist", system: "Client", now: Date.init)
+        r.heard(LiveLine(speaker: "Client", text: "I", isFinal: false))
+        r.heard(LiveLine(speaker: "Therapist", text: "mm", isFinal: false))
+        r.heard(LiveLine(speaker: "Client", text: "I slept", isFinal: false))
+        r.heard(LiveLine(speaker: "Client", text: "I slept well.", isFinal: true))
+        r.heard(LiveLine(speaker: "Client", text: "Then", isFinal: false))
+        XCTAssertEqual(r.liveLines.map(\.text), ["I slept well.", "mm", "Then"])
     }
 
     func testTheLiveStripKeepsOnlyTheLastLines() {
-        let m = SessionModel(pasteboard: scratch, makeCapture: { FakeCapture() }, settings: settings, deidentifying: deidentifier)
-        for i in 1...40 { m.heard(LiveLine(speaker: "Client", text: "line \(i)", isFinal: true)) }
-        XCTAssertEqual(m.liveLines.count, SessionModel.liveLimit)
-        XCTAssertEqual(m.liveLines.last?.text, "line 40")
+        let r = Recording(capture: FakeCapture(), mic: "Therapist", system: "Client", now: Date.init)
+        for i in 1...40 { r.heard(LiveLine(speaker: "Client", text: "line \(i)", isFinal: true)) }
+        XCTAssertEqual(r.liveLines.count, Recording.liveLimit)
+        XCTAssertEqual(r.liveLines.last?.text, "line 40")
     }
 
     // MARK: session flow
@@ -71,7 +71,7 @@ final class SessionModelTests: XCTestCase {
         let capture = FakeCapture(hello)
         let m = await recording(capture)
         m.stop()
-        await waitFor("transcript") { m.phase == .transcript }
+        await deidentifying(m)
         XCTAssertEqual(m.transcript, "Therapist: hi [FIRST_NAME_1]\nClient: hello")
         XCTAssertEqual(m.notice, "")
         XCTAssertEqual(capture.calls, ["start", "stop"])
@@ -163,14 +163,47 @@ final class SessionModelTests: XCTestCase {
         XCTAssertEqual(m.notice, "")
     }
 
-    func testWhatHasNotBeenKeptIsKnownSoThatItCanBeGuarded() async {
+    /// With nowhere to keep it, as here, quitting loses it until it is deleted.
+    func testWhatHasNotBeenKeptIsKnownSoThatItCanBeGuarded() async throws {
         let m = await recording(FakeCapture(hello))
-        XCTAssertFalse(m.hasUnkeptWork)             // nothing to lose yet
+        XCTAssertTrue(m.wouldLoseSession)           // what is being heard
         m.stop()
         await waitFor("transcript") { m.phase == .transcript }
-        XCTAssertTrue(m.hasUnkeptWork)              // leaving now would lose the transcript
+        let id = try XCTUnwrap(m.session?.id)
+        XCTAssertTrue(m.wouldLoseSession)
         m.newSession()
-        XCTAssertFalse(m.hasUnkeptWork)
+        XCTAssertTrue(m.wouldLoseSession)           // left, and still in memory only
+        m.delete(id)
+        XCTAssertFalse(m.wouldLoseSession)
+    }
+
+    /// The checks and an earlier recording take their time: Start mustn't be
+    /// lost, nor the microphone left on by a start that was given up.
+    func testARecordingGivenUpWhileItStartsIsEndedOnceItHas() async {
+        final class SlowCapture: Capturing {
+            let live = AsyncStream<LiveLine> { $0.finish() }
+            var mayStart = false
+            var calls: [String] = []
+            func start(micLabel: String, systemLabel: String, locale: Locale, echoCancellation: Bool) async throws {
+                calls.append("start")
+                while !mayStart { try? await Task.sleep(nanoseconds: 5_000_000) }
+                calls.append("started")
+            }
+            func pause() {}
+            func resume() {}
+            func stop() async -> [Segment] { calls.append("stop"); return [] }
+        }
+        let capture = SlowCapture()
+        let m = SessionModel(pasteboard: scratch, makeCapture: { capture }, settings: settings, deidentifying: deidentifier, checks: { [] })
+        m.start()
+        await waitFor("the start") { capture.calls == ["start"] }
+        m.newSession()
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(capture.calls, ["start"], "it is stopped before it has started, and then runs on")
+        capture.mayStart = true
+        await waitFor("the end") { capture.calls.contains("stop") }
+        XCTAssertEqual(capture.calls, ["start", "started", "stop"])
+        XCTAssertEqual(m.phase, .idle)
     }
 
     /// A word removed after copying is still in the copy on the clipboard.
@@ -195,7 +228,7 @@ final class SessionModelTests: XCTestCase {
         await deidentifying(m)
         XCTAssertEqual(m.transcript, "Therapist: hi [FIRST_NAME_1]\nClient: hello")
         XCTAssertEqual(m.summary, "1 identifying detail replaced (first name). Best effort: read it through before you hand it off.")
-        XCTAssertEqual(m.heard, "", "what was heard isn't kept")
+        XCTAssertEqual(m.session?.heard, "", "what was heard isn't kept")
         XCTAssertNil(m.blocked)
         XCTAssertEqual(deidentifier.transcripts, 1)
     }
@@ -362,7 +395,7 @@ final class SessionModelTests: XCTestCase {
     /// Stopped, and back at the transcript with whatever was done as it stopped.
     private func stopped(_ m: SessionModel) async {
         m.stop()
-        await waitFor("transcript") { m.phase == .transcript }
+        await waitFor("transcript") { m.phase == .transcript && !m.isRemovingNames }
     }
 
     private let notDeidentified = "Not de-identified, so it can't be handed off. "

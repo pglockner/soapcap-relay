@@ -1,0 +1,377 @@
+import AppKit
+import Combine
+import SoapcapDeidentify
+
+/// The sessions that have stopped, newest first: removing their names in the
+/// background, keeping them on the disk, and deleting them when their time is
+/// up. One of them can be open.
+///
+/// The folder, the key store and the clock are given to it. Given no folder it
+/// keeps everything in memory.
+@MainActor final class RecentSessions: ObservableObject {
+    /// Something about keeping transcripts that the person should know.
+    struct Notice: Equatable {
+        enum Kind: Equatable { case refused, keyGone, notWritten, damaged, newer }
+        let kind: Kind
+        let text: String
+        /// The button that does something about it, if one can; see `fix`.
+        let fix: String?
+    }
+
+    /// Every transcript goes this long after its session stopped.
+    nonisolated static let longest: TimeInterval = 7 * 86_400
+    /// With the setting on, one goes this long after its hand-off.
+    nonisolated static let afterHandOff: TimeInterval = 86_400
+    /// Over this many, saving a new one takes the oldest handed off.
+    nonisolated static let limit = 15
+    nonisolated static let tagLength = 24
+    nonisolated static let readyTags = ["Intake", "Follow-up", "Couples", "Family", "Urgent"]
+
+    @Published private(set) var sessions: [KeptSession] = []
+    @Published private(set) var notices: [Notice] = []
+    @Published private(set) var openID: UUID?
+
+    /// Told of a session whose names have just come out.
+    var namesAreOut: (UUID) -> Void = { _ in }
+    /// Told of a session that has just been deleted, by hand or by a limit.
+    var wasDeleted: (UUID) -> Void = { _ in }
+
+    private let files: SealedFiles?
+    private let queue: DeidentifyQueue
+    private let settings: SessionSettings
+    private let now: () -> Date
+    private var loading: Task<Void, Never>?
+    private var wakes: AnyCancellable?
+    private var hasEnded = false
+    /// Those whose file isn't as they are now, and why the last try failed.
+    private var unwritten: Set<UUID> = []
+    private var writeError = ""
+    /// Files that should be gone and wouldn't go.
+    private var undeleted: Set<UUID> = []
+    /// Files that can't be opened, with the key at hand.
+    private var damaged: Set<UUID> = [], newer: Set<UUID> = []
+
+    init(files: SealedFiles?, deidentifying: Deidentifying, settings: SessionSettings, now: @escaping () -> Date, lookEvery: TimeInterval) {
+        self.files = files
+        self.settings = settings
+        self.now = now
+        queue = DeidentifyQueue(deidentifying)
+        queue.words = { [weak self] in self?[$0]?.heard }
+        queue.done = { [weak self] in self?.finish($0, $1) }
+        queue.changed = { [weak self] in self?.objectWillChange.send() }
+        Timer.scheduledTimer(withTimeInterval: lookEvery, repeats: true) { [weak self] timer in
+            guard self != nil else { return timer.invalidate() }
+            Task { @MainActor in self?.sweep() }
+        }
+        // The timer stands still while the Mac sleeps.
+        wakes = NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification).sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.sweep() }
+        }
+        if files != nil { Task { await load() } }
+    }
+
+    subscript(id: UUID) -> KeptSession? { sessions.first { $0.id == id } }
+
+    /// The one that is open.
+    var open: KeptSession? { openID.flatMap { self[$0] } }
+
+    // MARK: what the screens ask
+
+    func state(of session: KeptSession) -> KeptSession.State {
+        if session.transcript != nil { return session.details.handedOff.map { .handedOff($0) } ?? .toHandOff }
+        return queue.waiting.contains(session.id) && queue.availability == .ready ? .removingNames : .namesLeft
+    }
+
+    /// Whether de-identifying can be done, as of the last look.
+    var availability: ModelAvailability { queue.availability }
+
+    /// Why a session's names are still in it, and the button that puts it
+    /// right if one can. Nil when they are out or being removed.
+    func blocked(_ session: KeptSession) -> (why: String, fix: String?)? {
+        guard state(of: session) == .namesLeft else { return nil }
+        let (why, fix) = switch availability {
+        case .ready: (session.problem ?? "", Optional("Try again"))
+        case .unready(let why, let fix): (why, fix)
+        }
+        return ("Not de-identified, so it can't be handed off. \(why)", fix)
+    }
+
+    /// When a session goes, if it isn't open then.
+    func goes(_ session: KeptSession) -> Date {
+        let last = session.details.stopped + Self.longest
+        guard settings.deletesHandedOff, let handedOff = session.details.handedOff else { return last }
+        return min(last, handedOff + Self.afterHandOff)
+    }
+
+    /// Those that turning the setting on would delete there and then.
+    var dueUnderSetting: [KeptSession] {
+        sessions.filter { $0.id != openID && ($0.details.handedOff.map { $0 + Self.afterHandOff <= now() } ?? false) }
+    }
+
+    /// Those that saving another transcript would delete, the oldest first.
+    var nextToGo: [KeptSession] { excess(with: 1) }
+
+    /// Those that quitting now would lose.
+    var unsaved: [KeptSession] { sessions.filter { !$0.isStored } }
+
+    // MARK: sessions come and go
+
+    /// Takes in a session that has stopped. One with its names in it is
+    /// de-identified as soon as it can be.
+    func add(_ session: KeptSession) {
+        insert(session)
+        if session.transcript == nil { queue.add(session.id) } else { write(session.id) }
+    }
+
+    private func insert(_ session: KeptSession) {
+        let place = sessions.firstIndex { $0.details.stopped <= session.details.stopped } ?? sessions.endIndex
+        sessions.insert(session, at: place)
+    }
+
+    /// Looks at the model again, and goes on with what waits for it.
+    func lookAtModel() { queue.look() }
+
+    /// Has another go at the names of a session.
+    func tryAgain(_ id: UUID) {
+        guard let session = self[id], session.transcript == nil else { return }
+        change(id) { $0.problem = nil }
+        queue.add(id)
+    }
+
+    private func finish(_ id: UUID, _ result: Result<DeidentifiedTranscript, any Error>) {
+        switch result {
+        case .success(let transcript):
+            change(id) { $0.transcript = transcript; $0.heard = ""; $0.problem = nil }
+            write(id)
+            namesAreOut(id)
+        case .failure(let error):
+            change(id) { $0.problem = "The de-identification model couldn't be run. \(error.localizedDescription)" }
+        }
+    }
+
+    func open(_ id: UUID) { if self[id] != nil { openID = id } }
+
+    /// Leaves the open one. If its time was up meanwhile, it goes now.
+    func close() {
+        guard openID != nil else { return }
+        openID = nil
+        sweep()
+    }
+
+    func delete(_ id: UUID) {
+        guard self[id] != nil else { return }
+        queue.drop(id)
+        if openID == id { openID = nil }
+        sessions.removeAll { $0.id == id }
+        unwritten.remove(id)
+        deleteFile(id)
+        wasDeleted(id)
+        tell()
+    }
+
+    /// Ends everything, for good: nothing is written or asked for from here
+    /// on, whatever was still being done.
+    func end() {
+        hasEnded = true
+        queue.dropAll()
+        openID = nil
+        sessions = []; notices = []
+    }
+
+    // MARK: changes to one of them
+
+    private func change(_ id: UUID, _ work: (inout KeptSession) -> Void) {
+        guard let i = sessions.firstIndex(where: { $0.id == id }) else { return }
+        work(&sessions[i])
+    }
+
+    /// Something more was taken out of it, or put back: what was handed off
+    /// is another text now, and so is what is on the disk.
+    func change(_ id: UUID, to transcript: DeidentifiedTranscript) {
+        change(id) { $0.transcript = transcript; $0.details.handedOff = nil; $0.isStored = false }
+        write(id)
+    }
+
+    func wasHandedOff(_ id: UUID) {
+        let date = now()
+        change(id) { $0.details.handedOff = date }
+        write(id)
+    }
+
+    /// Adds a tag as it was typed or picked. One that is in use already, in
+    /// whatever capitals, is used as it is written there.
+    func addTag(_ typed: String, to id: UUID) {
+        let words = typed.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let short = String(words.prefix(Self.tagLength)).trimmingCharacters(in: .whitespaces)
+        guard !short.isEmpty, let session = self[id], !session.details.tags.contains(where: { Self.same($0, short) }) else { return }
+        let tag = (tagsInUse + Self.readyTags).first { Self.same($0, short) } ?? short
+        change(id) { $0.details.tags.append(tag) }
+        write(id)
+    }
+
+    func removeTag(_ tag: String, from id: UUID) {
+        guard self[id]?.details.tags.contains(where: { Self.same($0, tag) }) == true else { return }
+        change(id) { $0.details.tags.removeAll { Self.same($0, tag) } }
+        write(id)
+    }
+
+    /// What to suggest for a session: the ready-made tags, then those of
+    /// transcripts still kept, without its own. Worked out each time, so that
+    /// a tag is forgotten with the last transcript that has it.
+    func tagsOffered(for id: UUID) -> [String] {
+        let own = self[id]?.details.tags ?? []
+        return (Self.readyTags + tagsInUse).reduce(into: []) { offered, tag in
+            if !(own + offered).contains(where: { Self.same($0, tag) }) { offered.append(tag) }
+        }
+    }
+
+    private var tagsInUse: [String] { sessions.flatMap(\.details.tags) }
+
+    private static func same(_ a: String, _ b: String) -> Bool { a.compare(b, options: .caseInsensitive) == .orderedSame }
+
+    // MARK: limits
+
+    /// Deletes what is due, and tries again what couldn't be written or
+    /// deleted. Nothing happens to the open one until it is left.
+    func sweep() {
+        guard !hasEnded else { return }
+        for session in sessions where session.id != openID {
+            if goes(session) <= now() {
+                delete(session.id)
+            } else if session.isStored, files?.isGone(session.id) == true {
+                // Another copy of Relay deleted it.
+                delete(session.id)
+            }
+        }
+        if let files {
+            undeleted.forEach(deleteFile)
+            damaged = damaged.filter(files.exists)
+            newer = newer.filter(files.exists)
+            // One that can't be opened doesn't say when its session stopped.
+            let known = Set(sessions.map(\.id))
+            for id in files.all where !known.contains(id) && !files.isNewer(id) {
+                if let written = files.lastWritten(id), written + Self.longest <= now() { deleteFile(id) }
+            }
+            if files.lock == .open { unwritten.forEach(write) }
+            // The last file that needed the lost key is gone: a new one will do.
+            if files.lock == .keyGone, files.all.isEmpty { Task { await read() } }
+        }
+        tell()
+    }
+
+    /// The oldest that were handed off, as many as there would be too many
+    /// with so many more. One whose names are still in it doesn't count.
+    private func excess(with more: Int) -> [KeptSession] {
+        let over = sessions.count { $0.transcript != nil } + more - Self.limit
+        return Array(sessions.reversed().filter { $0.details.handedOff != nil && $0.id != openID }.prefix(max(over, 0)))
+    }
+
+    // MARK: the disk
+
+    /// Opens what was kept. Done once, as Relay opens.
+    func load() async {
+        if loading == nil { loading = Task { await read() } }
+        await loading?.value
+    }
+
+    private func read() async {
+        guard !hasEnded, let files else { return }
+        await files.unlock(toWrite: !unwritten.isEmpty)
+        guard !hasEnded else { return }
+        if files.lock == .open {
+            damaged = []; newer = []
+            for id in files.all where self[id] == nil {
+                do {
+                    let kept = try files.open(id, as: KeptSession.Details.self)
+                    insert(KeptSession(id: id, details: kept.details, transcript: kept.transcript, isStored: true))
+                } catch SealedFiles.Problem.newer {
+                    newer.insert(id)
+                } catch {
+                    damaged.insert(id)
+                }
+            }
+        }
+        sweep()
+    }
+
+    /// Writes a session down as it stands, once its names are out. If its
+    /// file can't be written, an older one that still has a word removed since
+    /// mustn't stay in its place.
+    private func write(_ id: UUID) {
+        guard !hasEnded, let files, let session = self[id], let transcript = session.transcript else { return }
+        guard files.lock == .open else {
+            unwritten.insert(id)
+            // Refused once, macOS isn't asked again until the person wants it to be.
+            if files.lock == .closed { Task { await read() } }
+            return tell()
+        }
+        do {
+            let isNew = !files.exists(id)
+            try files.save(transcript, session.details, as: id)
+            unwritten.remove(id)
+            change(id) { $0.isStored = true }
+            if isNew { excess(with: 0).forEach { delete($0.id) } }
+        } catch {
+            unwritten.insert(id)
+            writeError = error is SealedFiles.Problem ? "The folder can't be kept out of backups." : error.localizedDescription
+            if !session.isStored { try? files.delete(id) }
+        }
+        tell()
+    }
+
+    private func deleteFile(_ id: UUID) {
+        guard !hasEnded, let files else { return }
+        do {
+            try files.delete(id)
+            undeleted.remove(id); damaged.remove(id); newer.remove(id)
+        } catch {
+            undeleted.insert(id)
+            writeError = error.localizedDescription
+        }
+    }
+
+    /// Does what a notice's button says.
+    func fix(_ kind: Notice.Kind) async {
+        guard !hasEnded, let files else { return }
+        switch kind {
+        case .refused:
+            await read()
+        case .keyGone:
+            // The key may have come back, or another copy have made a new one.
+            await files.unlock(toWrite: false)
+            guard !hasEnded else { return }
+            if files.lock == .keyGone { files.all.forEach(deleteFile) }
+            await read()
+        case .damaged:
+            damaged.forEach(deleteFile)
+        case .notWritten:
+            sweep()
+        case .newer:
+            break
+        }
+        tell()
+    }
+
+    private func tell() {
+        guard !hasEnded, let files else { return }
+        func count(_ n: Int, _ one: String, _ more: String) -> String { n == 1 ? "1 transcript \(one)" : "\(n) transcripts \(more)" }
+        var all: [Notice] = []
+        switch files.lock {
+        case .refused(let why):
+            all.append(Notice(kind: .refused, text: "Relay can't get the key to your transcripts from the keychain, so it can't open earlier ones, and new ones are lost when you quit. \(why)", fix: "Try again"))
+        case .keyGone:
+            all.append(Notice(kind: .keyGone, text: "\(count(files.all.count, "from earlier can't be opened: its key is", "from earlier can't be opened: their key is")) no longer on this Mac. Until you remove them, new ones are lost when you quit.", fix: "Remove them"))
+        case .open where !(unwritten.isEmpty && undeleted.isEmpty):
+            all.append(Notice(kind: .notWritten, text: "Relay can't save or delete transcripts on this Mac just now, and keeps trying. Any not saved are lost when you quit. \(writeError)", fix: "Try again"))
+        case .open, .closed:
+            break
+        }
+        if !damaged.isEmpty {
+            all.append(Notice(kind: .damaged, text: "\(count(damaged.count, "is damaged and", "are damaged and")) can't be opened.", fix: "Remove"))
+        }
+        if !newer.isEmpty {
+            all.append(Notice(kind: .newer, text: "\(count(newer.count, "was", "were")) made by a newer Soapcap Relay, which can open \(newer.count == 1 ? "it" : "them").", fix: nil))
+        }
+        if all != notices { notices = all }
+    }
+}

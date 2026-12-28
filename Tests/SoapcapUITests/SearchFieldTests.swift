@@ -34,10 +34,7 @@ import XCTest
         let setup = ModelSetup(download: { _ in }, verify: {}, presence: { .complete }, defaults: MemoryDefaults(), delete: {})
         m = SessionModel(pasteboard: pasteboard, makeCapture: { FakeCapture() }, settings: SessionSettings(defaults: MemoryDefaults()),
                          deidentifying: FakeDeidentifier(), setup: setup, checks: { [] })
-        m.heard = "Client: Castlebridge Analytics, then Castlebridge."
-        m.phase = .transcript
-        m.deidentify()
-        await waitFor("de-identifying") { m.removal != nil }
+        m.show(try await Deidentifier(detector: ScriptedDetector()).transcript("Client: Castlebridge Analytics, then Castlebridge."))
         window = NSWindow(contentRect: NSRect(x: -30000, y: -30000, width: 600, height: 500), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: Window().environmentObject(m).frame(width: 600, height: 500))

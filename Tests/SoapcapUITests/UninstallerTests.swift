@@ -10,7 +10,7 @@ final class UninstallerTests: XCTestCase {
     }
 
     private func uninstaller() -> Uninstaller {
-        Uninstaller(bundleID: "test.soapcap", library: library, app: library.appending(path: "Soapcap.app"), systemCache: systemCache)
+        Uninstaller(bundleID: "test.soapcap", library: library, app: library.appending(path: "Soapcap.app"), systemCache: systemCache, deleteKey: {})
     }
 
     override func tearDown() { try? FileManager.default.removeItem(at: library.deletingLastPathComponent()) }

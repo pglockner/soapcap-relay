@@ -1,5 +1,6 @@
 // Debug builds only: the app as shipped has no detector that finds nothing.
 #if DEBUG
+import SoapcapCore
 import SoapcapDeidentify
 import SoapcapPII
 import SwiftUI
@@ -12,45 +13,35 @@ private struct FindsNothing: PIIDetector {
     func spans(in text: String) async throws -> [Span] { [] }
 }
 
+private struct Fails: PIIDetector {
+    func spans(in text: String) async throws -> [Span] { throw DeidentifyError.lineCountChanged }
+}
+
 private let spoken = previewLines.map { "\($0.speaker): \($0.text)" }.joined(separator: "\n")
 
 /// Shows `text` as a transcript that de-identifying has been over.
-@MainActor private func showDeidentified(_ m: SessionModel, _ text: String) {
-    m.phase = .transcript
-    _ = Task { m.removal = Removal(try await Deidentifier(detector: FindsNothing()).transcript(text)) }
+@MainActor private func showDeidentified(_ m: SessionModel, _ text: String, times: [Int] = [2, 9, 21, 24], pauses: [SessionPause] = [], seconds: Int = 30) {
+    _ = Task { m.show(try await Deidentifier(detector: FindsNothing()).transcript(text), seconds: seconds, lineTimes: times, pauses: pauses) }
 }
 
-#Preview("Transcript") {
-    sampleScreen {
-        $0.lineTimes = [2, 9, 21, 24]
-        showDeidentified($0, spoken)
-    }
+/// Shows what was heard, which couldn't be de-identified.
+@MainActor private func notDeidentified(_ m: SessionModel) -> some View {
+    m.takeUp(previewLines.enumerated().map { Segment(speaker: $1.speaker, start: Double($0) * 7, id: $0, text: $1.text) }, mic: "Therapist", system: "Client", seconds: 30)
+    return ContentView().environmentObject(m).frame(width: 560, height: 420)
 }
 
-#Preview("Transcript, dark") {
-    sampleScreen {
-        $0.lineTimes = [2, 9, 21, 24]
-        showDeidentified($0, spoken)
-    }
-    .preferredColorScheme(.dark)
-}
+#Preview("Transcript") { sampleScreen { showDeidentified($0, spoken) } }
+
+#Preview("Transcript, dark") { sampleScreen { showDeidentified($0, spoken) }.preferredColorScheme(.dark) }
 
 #Preview("Transcript, not de-identified") {
-    sampleScreen {
-        $0.setup.show(.ready)
-        $0.heard = spoken
-        $0.phase = .transcript
-        $0.deidentifyError = DeidentifyError.lineCountChanged.localizedDescription
-    }
+    let setup = ModelSetup(presence: { .complete }, defaults: UserDefaults(suiteName: "relay-previews")!, delete: {})
+    notDeidentified(SessionModel(deidentifying: ModelDeidentifying(detector: Fails(), setup: setup), setup: setup))
 }
 
 #Preview("Transcript, model failed its check") {
-    sampleScreen {
-        $0.heard = spoken
-        $0.setup.show(.damaged(nil))
-        $0.refreshDeidentify()
-        $0.phase = .transcript
-    }
+    let setup = ModelSetup(presence: { .partial }, defaults: UserDefaults(suiteName: "relay-previews")!, delete: {})
+    notDeidentified(SessionModel(deidentifying: ModelDeidentifying(detector: Fails(), setup: setup), setup: setup))
 }
 
 /// A made-up session of so many minutes, for the transcript's minute index.
@@ -74,10 +65,7 @@ private let spoken = previewLines.map { "\($0.speaker): \($0.text)" }.joined(sep
         times.append(time)
         time += 3 + line.what.count / 14
     }
-    m.lineTimes = times
-    m.pauses = pauses
-    m.elapsed = minutes * 60
-    showDeidentified(m, lines.joined(separator: "\n"))
+    showDeidentified(m, lines.joined(separator: "\n"), times: times, pauses: pauses, seconds: minutes * 60)
 }
 
 #Preview("Transcript, a long session") {
@@ -98,9 +86,7 @@ private let spoken = previewLines.map { "\($0.speaker): \($0.text)" }.joined(sep
 
 #Preview("Transcript, with a pause in it") {
     sampleScreen {
-        $0.lineTimes = [2, 9, 81, 84]
-        $0.pauses = [SessionPause(at: 15, length: 95)]
-        showDeidentified($0, spoken)
+        showDeidentified($0, spoken, times: [2, 9, 81, 84], pauses: [SessionPause(at: 15, length: 95)], seconds: 90)
     }
 }
 #endif

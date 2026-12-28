@@ -12,24 +12,20 @@ struct StopButton: View {
     }
 }
 
-/// Starts afresh. While the session holds something that hasn't been kept it
-/// says Discard, in red, and asks first.
-struct LeaveButton: View {
+/// Leaves the open transcript, which is kept, and deletes it if asked to.
+/// Stands here until the list of recent transcripts has these.
+struct LeaveButtons: View {
     @ObservedObject var m: SessionModel
     @State private var asks = false
 
     var body: some View {
-        Button {
-            if m.hasUnkeptWork { asks = true } else { m.newSession() }
-        } label: {
-            Text(m.hasUnkeptWork ? "Discard" : "New session").foregroundStyle(m.hasUnkeptWork ? Color.red : Color.primary)
-        }
-        .alert("Discard this session?", isPresented: $asks) {
-            Button("Cancel", role: .cancel) {}
-            Button("Discard", role: .destructive) { m.newSession() }
-        } message: {
-            Text("It hasn’t been handed off or saved, and the transcript can’t be got back.")
-        }
+        Button("Delete…") { asks = true }.foregroundStyle(.red)
+            .alert("Delete this transcript?", isPresented: $asks) {
+                Button("Cancel", role: .cancel) {}
+                Button("Delete", role: .destructive) { if let id = m.session?.id { m.delete(id) } }
+            } message: {
+                Text(m.isHandedOff ? "It can’t be got back." : "It hasn’t been handed off, and it can’t be got back.")
+            }
+        Button("New session") { m.newSession() }
     }
 }
-

@@ -1,5 +1,6 @@
 import AppKit
 import SoapcapCore
+import SoapcapDeidentify
 import SwiftUI
 
 /// Quitting: whether to ask first, and what is cleared away as the app goes.
@@ -8,7 +9,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var session: SessionModel?
     /// Brings the session's window up, opening it again if it was closed.
     @MainActor static var showWindow: (() -> Void)?
-    var uninstaller = Uninstaller()
+    /// The app's session, with the real keychain and folder. The checks put a
+    /// stand-in here before they run the app.
+    @MainActor static var makeSession: () -> SessionModel = {
+        SessionModel(files: SealedFiles(folder: ModelFiles.ownDirectory.deletingLastPathComponent().appending(path: "recent"), keys: LoginKeychain()))
+    }
+    var uninstaller = Uninstaller.ofTheApp
 
     /// Nothing an earlier run fetched is kept.
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -32,11 +38,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// A question here is an `NSAlert` run with `runModal()`: the window may
     /// be closed, and the checks answer it without showing it.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if Self.session?.wouldLoseSession == true {
+        if let session = Self.session, session.wouldLoseSession {
             let question = NSAlert()
             question.alertStyle = .warning
-            question.messageText = "Quit and lose this session?"
-            question.informativeText = "It hasn’t been handed off or saved, and it can’t be got back."
+            (question.messageText, question.informativeText) = Self.question(about: session)
             // Beside a destructive button macOS gives Return to neither; Escape is Cancel's.
             question.addButton(withTitle: "Cancel")
             question.addButton(withTitle: "Quit").hasDestructiveAction = true
@@ -48,9 +53,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+extension AppDelegate {
+    /// What quitting now would lose, in the words of the question.
+    @MainActor private static func question(about session: SessionModel) -> (String, String) {
+        let unsaved = session.recent.unsaved
+        let transcripts = unsaved.count == 1 ? "1 transcript" : "\(unsaved.count) transcripts"
+        if session.recording != nil {
+            return ("Quit and lose this recording?", unsaved.isEmpty ? "It isn’t kept yet, and it can’t be got back."
+                    : "It isn’t kept yet, and neither \(unsaved.count == 1 ? "is" : "are") \(transcripts). They can’t be got back.")
+        }
+        let states = unsaved.map { session.recent.state(of: $0) }
+        let why = if states.allSatisfy({ $0 == .removingNames }) {
+            "Names are still being removed. Once they are, the transcript is kept."
+        } else if states.allSatisfy({ $0 == .namesLeft }) {
+            "Names couldn’t be removed, so it isn’t saved."
+        } else {
+            "It couldn’t be saved on this Mac."
+        }
+        return ("Quit and lose \(transcripts)?", "\(unsaved.count == 1 ? why : "They aren’t saved on this Mac.") What is lost can’t be got back.")
+    }
+}
+
+extension Uninstaller {
+    /// With the real key to delete.
+    static var ofTheApp: Uninstaller { Uninstaller(deleteKey: { try LoginKeychain().deleteKey() }) }
+}
+
 public struct SoapcapApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @StateObject private var model = SessionModel()
+    @StateObject private var model = AppDelegate.makeSession()
     private let testSessions = TestSession.all()
 
     public init() {}

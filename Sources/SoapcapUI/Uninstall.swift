@@ -15,6 +15,9 @@ struct Uninstaller {
         return URL(fileURLWithPath: String(cString: path), isDirectory: true)
     }()
 
+    /// Deletes the key to the kept transcripts. It has no default: the real
+    /// one is in the keychain of whoever is at the Mac; see `ofTheApp`.
+    var deleteKey: () throws -> Void
     /// Drops the settings kept under a bundle ID.
     var dropSettings: (String) -> Void = { UserDefaults.standard.removePersistentDomain(forName: $0) }
     /// Has macOS forget the permissions given to a bundle ID.
@@ -34,7 +37,7 @@ struct Uninstaller {
     /// Where macOS files what the app fetches. The app has no use for it.
     var cache: URL { library.appending(path: "Caches/\(bundleID)") }
 
-    /// The model it downloaded.
+    /// The model it downloaded, and the transcripts it keeps.
     var models: URL { library.appending(path: "Application Support/Soapcap Relay") }
 
     /// Every place the app, or macOS on its behalf, may have put something.
@@ -53,7 +56,7 @@ struct Uninstaller {
     /// Those of them that are there.
     var leftovers: [URL] { places.filter { FileManager.default.fileExists(atPath: $0.path) } }
 
-    /// How much disk the model takes.
+    /// How much disk the model takes, near enough: transcripts are small.
     var bytes: Int64 {
         let files = FileManager.default.enumerator(at: models, includingPropertiesForKeys: [.fileSizeKey])
         return files?.compactMap { ($0 as? URL).flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize } }
@@ -61,13 +64,16 @@ struct Uninstaller {
     }
 
     var summary: String {
-        "This removes the model Soapcap Relay downloaded (\(bytes.formatted(.byteCount(style: .file)))), its settings, and its Microphone and System Audio Recording permissions, then moves Soapcap Relay to the Trash."
+        "This removes the model Soapcap Relay downloaded (\(bytes.formatted(.byteCount(style: .file)))), your recent transcripts, its settings, and its Microphone and System Audio Recording permissions, then moves Soapcap Relay to the Trash."
     }
 
-    /// Deletes the leftovers, and returns any that would not go.
+    /// Deletes the key to the transcripts and then the leftovers, and returns
+    /// any that would not go. The key is first: without it a file that is left
+    /// can't be read. If the key won't go, the files do all the same.
     @discardableResult
     func removeData() -> [URL] {
-        leftovers.filter { (try? FileManager.default.removeItem(at: $0)) == nil }
+        try? deleteKey()
+        return leftovers.filter { (try? FileManager.default.removeItem(at: $0)) == nil }
     }
 
     /// Drops the app's settings and has macOS forget its permissions.
@@ -85,24 +91,28 @@ struct UninstallButton: View {
         Button { ask() } label: { Text("Uninstall Soapcap Relay…").foregroundStyle(.red) }
     }
 
-    /// Asks, saying too what an open session would lose, and says whether to
-    /// go ahead. On a yes the session is let go there and then, so that
-    /// quitting has nothing left to ask about.
+    /// Asks, saying too what would be lost, and says whether to go ahead. On a
+    /// yes everything ends there and then, so that nothing is written after
+    /// it, and quitting has nothing left to ask about.
     @MainActor static func confirm(_ uninstaller: Uninstaller, leaving session: SessionModel) -> Bool {
         let question = NSAlert()
         question.alertStyle = .warning
         question.messageText = "Uninstall Soapcap Relay?"
-        question.informativeText = uninstaller.summary
-            + (session.wouldLoseSession ? "\n\nThe session that’s open hasn’t been handed off or saved, and will be lost." : "")
+        let waiting = session.recent.sessions.count { $0.details.handedOff == nil }
+        question.informativeText = [uninstaller.summary,
+                                    waiting == 0 ? nil : waiting == 1 ? "1 transcript hasn’t been handed off, and will be lost."
+                                        : "\(waiting) transcripts haven’t been handed off, and will be lost.",
+                                    session.recording == nil ? nil : "The session being recorded will be lost."]
+            .compactMap { $0 }.joined(separator: "\n\n")
         // Beside a destructive button macOS gives Return to neither; Escape is Cancel's.
         question.addButton(withTitle: "Cancel")
         question.addButton(withTitle: "Uninstall").hasDestructiveAction = true
         guard question.runModal() == .alertSecondButtonReturn else { return false }
-        session.newSession()
+        session.endEverything()
         return true
     }
 
-    @MainActor private func ask(_ uninstaller: Uninstaller = Uninstaller()) {
+    @MainActor private func ask(_ uninstaller: Uninstaller = .ofTheApp) {
         guard Self.confirm(uninstaller, leaving: session) else { return }
         Task { @MainActor in
             uninstaller.removeData()
@@ -113,7 +123,7 @@ struct UninstallButton: View {
                         // An app opened straight from a download runs from a place it can't be binned from.
                         let last = NSAlert()
                         last.messageText = "One step left"
-                        last.informativeText = "Everything Soapcap Relay downloaded is gone. Drag Soapcap Relay itself to the Trash to finish."
+                        last.informativeText = "Everything Soapcap Relay downloaded or kept is gone. Drag Soapcap Relay itself to the Trash to finish."
                         last.runModal()
                     }
                     NSApp.terminate(nil)

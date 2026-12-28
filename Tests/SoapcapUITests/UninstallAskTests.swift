@@ -1,10 +1,11 @@
 import AppKit
 import SoapcapCore
+import SoapcapDeidentify
 import XCTest
 @testable import SoapcapUI
 
-/// Uninstalling with a session open that hasn't been handed off or saved.
-/// Only the question is run: nothing is removed, and no alert is shown.
+/// The questions before uninstalling and quitting. Only they are run: nothing
+/// is removed, nothing quits, and no alert is shown.
 @MainActor final class UninstallAskTests: XCTestCase {
     private var asked: [String] = []
     private var answer = NSApplication.ModalResponse.alertFirstButtonReturn
@@ -30,31 +31,30 @@ import XCTest
         pasteboard.releaseGlobally()
     }
 
-    private func sessionWithATranscript() -> SessionModel {
+    private func session(transcripts: Int) async throws -> SessionModel {
         let setup = ModelSetup(download: { _ in }, verify: {}, presence: { .complete }, defaults: MemoryDefaults(), delete: {})
         let m = SessionModel(pasteboard: pasteboard, makeCapture: { FakeCapture() }, settings: SessionSettings(defaults: MemoryDefaults()),
                              deidentifying: FakeDeidentifier(), setup: setup, checks: { [] })
-        m.heard = "Therapist: hi"
-        m.phase = .transcript
+        for _ in 0..<transcripts { m.show(try await Deidentifier(detector: ScriptedDetector()).transcript("Therapist: hi")) }
         return m
     }
 
     private var uninstaller: Uninstaller {
         let nowhere = FileManager.default.temporaryDirectory.appending(path: "uninstall-ask-\(UUID().uuidString)")
         return Uninstaller(bundleID: "test.soapcap-relay", library: nowhere, app: nowhere, systemCache: nil,
-                           dropSettings: { _ in }, resetPermissions: { _ in })
+                           deleteKey: {}, dropSettings: { _ in }, resetPermissions: { _ in })
     }
 
-    func testItSaysTheOpenSessionWillBeLostAndCancelKeepsIt() {
-        let m = sessionWithATranscript()
+    func testItSaysTheOpenSessionWillBeLostAndCancelKeepsIt() async throws {
+        let m = try await session(transcripts: 1)
         XCTAssertFalse(UninstallButton.confirm(uninstaller, leaving: m))
         XCTAssertEqual(asked.count, 1)
-        XCTAssertTrue(asked[0].contains("will be lost"), asked[0])
+        XCTAssertTrue(asked[0].contains("1 transcript hasn’t been handed off, and will be lost"), asked[0])
         XCTAssertEqual(m.transcript, "Therapist: hi")
     }
 
-    func testAfterAYesQuittingAsksNothingMore() {
-        let m = sessionWithATranscript()
+    func testAfterAYesQuittingAsksNothingMore() async throws {
+        let m = try await session(transcripts: 1)
         answer = .alertSecondButtonReturn
         XCTAssertTrue(UninstallButton.confirm(uninstaller, leaving: m))
         AppDelegate.session = m
@@ -62,10 +62,30 @@ import XCTest
         XCTAssertEqual(asked.count, 1)
     }
 
-    func testWithNothingToLoseItSaysNothingOfASession() {
-        let m = sessionWithATranscript()
-        m.newSession()
+    /// One handed off is no loss, and neither is one that is only being left.
+    func testWithNothingToLoseItSaysNothingOfASession() async throws {
+        let m = try await session(transcripts: 3)
+        m.service = .copyOnly
+        m.go(to: .handoff)
+        m.handOff()
         _ = UninstallButton.confirm(uninstaller, leaving: m)
-        XCTAssertFalse(asked[0].contains("session"), asked[0])
+        XCTAssertTrue(asked[0].contains("2 transcripts haven’t"), asked[0])
+        for left in m.recent.sessions { m.delete(left.id) }
+        _ = UninstallButton.confirm(uninstaller, leaving: m)
+        XCTAssertFalse(asked[1].contains("lost"), asked[1])
+    }
+
+    func testQuittingNamesWhatWouldBeLost() async throws {
+        for (count, words) in [(1, "lose 1 transcript?"), (2, "lose 2 transcripts?")] {
+            AppDelegate.session = try await session(transcripts: count)
+            XCTAssertEqual(AppDelegate().applicationShouldTerminate(.shared), .terminateCancel)
+            XCTAssertTrue(asked.last?.contains(words) == true, asked.last ?? "")
+        }
+        let m = try await session(transcripts: 0)
+        AppDelegate.session = m
+        m.start()
+        await waitFor("recording") { m.phase == .recording }
+        XCTAssertEqual(AppDelegate().applicationShouldTerminate(.shared), .terminateCancel)
+        XCTAssertTrue(asked.last?.contains("lose this recording?") == true, asked.last ?? "")
     }
 }

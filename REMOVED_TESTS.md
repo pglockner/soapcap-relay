@@ -69,9 +69,9 @@ a choice about de-identifying.
 
 - `BetaAndHelpTests.testAProblemReportNamesTheVersionAndKeepsItsTextIntact`: the report names no note model
 - `DeidentifyTestTests.testAProblemLeavesDeidentifyAvailableAndNoTestRunsWhileRecording`: no drafting stand-in
-- `SessionModelTests.testAnInProgressLineIsReplacedUntilItIsFinal`: no drafting stand-in
-- `SessionModelTests.testTheLiveStripKeepsOnlyTheLastLines`: no drafting stand-in
-- `SessionModelTests.testWhatHasNotBeenKeptIsKnownSoThatItCanBeGuarded`: only the transcript can be lost
+- `SessionModelTests.testAnInProgressLineIsReplacedUntilItIsFinal`: no drafting stand-in; the live lines are `Recording`'s
+- `SessionModelTests.testTheLiveStripKeepsOnlyTheLastLines`: no drafting stand-in; the live lines are `Recording`'s
+- `SessionModelTests.testWhatHasNotBeenKeptIsKnownSoThatItCanBeGuarded`: only the transcript can be lost; leaving a session keeps it, so what counts is what quitting would lose
 - `SessionModelTests.testACaptureThatCannotStartShowsWhy`: no drafting stand-in
 - `SessionModelTests.testCheckPermissionsShowsTheGatheredChecks`: no drafting stand-in
 - `SessionModelTests.testALaunchWithoutPermissionsStartsOnTheSetupScreen`: the other failed check is not a note model
@@ -79,9 +79,9 @@ a choice about de-identifying.
 - `SessionModelTests.testTheFormatIsRememberedForTheNextLaunch`: no drafting stand-in
 - `UninstallerTests.testItRemovesWhatTheAppPutThereAndNothingElse`: the only model is the de-identification one
 - `UninstallerTests.testRemovingTheCacheTakesAllOfItAndNothingElse`: the only model is the de-identification one
-- `SessionModelTests.testStopRendersBothSidesInOrder`: the transcript is de-identified as the session stops
+- `SessionModelTests.testStopRendersBothSidesInOrder`: the transcript is de-identified as the session stops; the transcript screen comes up while names are still being removed, so it waits for them
 - `SessionModelTests.testTheStepsFollowASessionAndTheTranscriptCanBeGoneBackTo`: there is no note step, and Hand off opens once de-identified
-- `SessionModelTests.testDeidentifyRunsOnTheTranscriptAndThenTheNote`: it runs by itself, and there is no note
+- `SessionModelTests.testDeidentifyRunsOnTheTranscriptAndThenTheNote`: it runs by itself, and there is no note; what was heard is the kept session's
 - `SessionModelTests.testAFailedDeidentifyKeepsTheTextAndWarnsThatItIsNotChecked`: a banner with a Try again button replaces the warning
 - `SessionModelTests.testWithoutTheModelNothingIsDeidentifiedByDefault`: a missing model is now always said
 - `SessionModelTests.testRemoveDeletesTheModelForgetsItAndLetsTheLoadedOneGo`: the banner replaces the warning, and there is no setting

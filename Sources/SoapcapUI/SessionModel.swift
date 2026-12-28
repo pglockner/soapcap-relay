@@ -6,6 +6,9 @@ import SoapcapDeidentify
 import SoapcapNote
 import SwiftUI
 
+/// The screen, and the session on it: the one being heard, or one of the
+/// recent ones that is open. Closing a session keeps it; `RecentSessions` has
+/// it until it is deleted.
 @MainActor
 final class SessionModel: ObservableObject {
     enum Phase: Equatable {
@@ -19,8 +22,6 @@ final class SessionModel: ObservableObject {
     nonisolated static let noPrompt = "none"
     /// What can be chosen on Hand off: a note format, or none.
     nonisolated static let formats = NoteFormat.allCases.map(\.rawValue) + [noPrompt]
-    /// How many lines the recording screen's live strip keeps.
-    static let liveLimit = 12
 
     @Published var phase: Phase = .idle {
         didSet {
@@ -37,51 +38,58 @@ final class SessionModel: ObservableObject {
     /// The step the session has reached, or has been taken back to. It
     /// follows the screen, and runs ahead of it while a step's work is done.
     @Published private(set) var stage: Stage = .record
-    /// What was heard, held only until de-identifying has been over it.
-    @Published var heard = ""
-    /// The transcript once de-identified, and what has been taken out of it
-    /// by hand since. Nil until then: there is nothing to hand off.
+    /// The sessions that have stopped.
+    let recent: RecentSessions
+    /// The session being heard or transcribed.
+    @Published private(set) var recording: Recording? {
+        didSet { recordingWatch = recording?.objectWillChange.sink { [weak self] in self?.objectWillChange.send() } }
+    }
+    /// The one that is open, if one is. None is while another is heard.
+    var session: KeptSession? { recent.open }
+    /// The open transcript once de-identified, and what is being taken out of
+    /// it by hand. Nil until then: there is nothing to hand off. What Undo
+    /// needs is here alone, and goes as the session is left.
     @Published var removal: Removal? {
-        // A copy of the text as it was, before something was taken out or put
-        // back, mustn't be left to paste.
         didSet {
-            if let copied, copied.transcript != removal?.transcript.text { clearClipboard() }
+            guard let id = session?.id, let now = removal?.transcript, now != session?.transcript else { return }
+            // A copy of the text as it was, before something was taken out or
+            // put back, mustn't be left to paste.
+            if copied?.session == id { clearClipboard() }
+            recent.change(id, to: now)
         }
     }
-    /// The transcript as it stands: de-identified once it has been, and
+    /// The open transcript as it stands: de-identified once it has been, and
     /// until then as it was heard.
-    var transcript: String { removal?.transcript.text ?? heard }
+    var transcript: String { removal?.transcript.text ?? session?.heard ?? "" }
     /// When each line of the transcript began, in seconds of the session heard.
-    @Published var lineTimes: [Int] = []
+    var lineTimes: [Int] { session?.details.lineTimes ?? [] }
     /// Each pause in the session: where it fell and how long it lasted.
-    @Published var pauses: [SessionPause] = []
-    /// Whether de-identifying can be done, as of the last look.
-    @Published private(set) var availability = ModelAvailability.ready
-    /// Why the last attempt at de-identifying failed.
-    @Published var deidentifyError = ""
+    var pauses: [SessionPause] { recording?.pauses ?? session?.details.pauses ?? [] }
     /// The side nothing was heard from, if there was one.
-    @Published private(set) var silentSide: SpeakerRole?
-    /// Says that one side was never heard, if so.
-    @Published var oneSidedNotice = ""
+    var silentSide: SpeakerRole? { session?.details.silentSide }
+    /// Seconds heard, of the session being heard or the one that is open.
+    var elapsed: Int { recording?.elapsed ?? session?.details.seconds ?? 0 }
+    var liveLines: [LiveLine] { recording?.liveLines ?? [] }
     /// Where Copy and open takes the text.
     @Published var service: AIService { didSet { settings.service = service } }
     /// What Relay last put on the clipboard, while it may still be there.
     @Published private(set) var copied: Copied?
     /// Says that Relay's text has been taken off the clipboard.
     @Published private(set) var cleared = false
-    /// The hand-off texts that have been copied or saved.
-    @Published private(set) var handedOff: Set<String> = []
+
+    /// Whether the open transcript has been copied or saved as it stands, in
+    /// whichever format.
+    var isHandedOff: Bool { session?.details.handedOff != nil }
+
+    /// Whether de-identifying can be done, as of the last look.
+    var availability: ModelAvailability { recent.availability }
+
+    /// Whether the open transcript still waits for its names to be removed.
+    var isRemovingNames: Bool { session.map { recent.state(of: $0) == .removingNames } ?? false }
 
     /// Why the transcript on hand can't be handed off, and the button that
     /// puts it right if one can. Nil once it has been de-identified.
-    var blocked: (why: String, fix: String?)? {
-        guard removal == nil else { return nil }
-        let (why, fix) = switch availability {
-        case .ready: (deidentifyError, Optional("Try again"))
-        case .unready(let why, let fix): (why, fix)
-        }
-        return ("Not de-identified, so it can't be handed off. \(why)", fix)
-    }
+    var blocked: (why: String, fix: String?)? { session.flatMap(recent.blocked) }
 
     /// What the model replaced and what has been removed since, under a
     /// de-identified transcript.
@@ -101,7 +109,7 @@ final class SessionModel: ObservableObject {
 
     /// What to take care over, under the transcript.
     var notice: String {
-        [oneSidedNotice,
+        [session?.details.oneSidedNotice ?? "",
          noNamesFound ? "No names were found. If anyone was named in this session, the name is still in the transcript: read it through." : "",
          cleared ? Self.clearedNotice : ""]
             .filter { !$0.isEmpty }.joined(separator: "\n")
@@ -110,8 +118,8 @@ final class SessionModel: ObservableObject {
     /// A copy of the hand-off text, as it was put on the clipboard.
     struct Copied {
         let text: String
-        /// The transcript it holds, and where it was meant for.
-        let transcript: String
+        /// The session it is of, and where it was meant for.
+        let session: UUID
         let to: AIService
         /// The clipboard's count of changes once it was on it.
         let change: Int
@@ -134,8 +142,6 @@ final class SessionModel: ObservableObject {
     static func words(_ transcript: String) -> Int {
         LabeledText(transcript, kind: .transcript).body.split(whereSeparator: \.isWhitespace).count
     }
-    @Published var elapsed = 0      // seconds recorded; stands still while paused
-    @Published var liveLines: [LiveLine] = []
     /// Trying the de-identification model, from Settings or the checks screen.
     let deidentifyTest: DeidentifyTest
 
@@ -145,8 +151,6 @@ final class SessionModel: ObservableObject {
     @Published var needsAttention = false
     private var hasLookedOver = false
     let settings: SessionSettings
-    /// The labels this session was recorded with; Settings may change mid-session.
-    private var labels = (mic: "", system: "")
     private let pasteboard: NSPasteboard
     private let makeCapture: () -> Capturing
     private let now: () -> Date
@@ -155,23 +159,22 @@ final class SessionModel: ObservableObject {
     /// The de-identification model on this Mac, and downloading it.
     let setup: ModelSetup
     private let launcher: Launcher
-    private var capture: Capturing?
-    private var stopwatch = Stopwatch()
-    /// Ticks `elapsed` on while the session is heard.
-    private var timer: Timer?
-    /// Bumped by newSession() so work that finishes afterwards is ignored.
-    private var generation = 0
+    /// A recording that was given up and hasn't ended yet. The next one
+    /// waits for it: two never listen at once.
+    private var ending: Task<Void, Never>?
     /// How many looks at the checks have been begun, to tell which is the latest.
     private var looks = 0
-    private var setupWatch: AnyCancellable?
+    private var setupWatch: AnyCancellable?, recentWatch: AnyCancellable?, recordingWatch: AnyCancellable?
 
     /// `pasteboard` is where the hand-off text is copied. Tests give one of
-    /// their own: the real one belongs to whoever is at the Mac.
+    /// their own: the real one belongs to whoever is at the Mac. `files` is
+    /// where sessions are kept. Without any they are in memory only, so that
+    /// forgetting to stand in for the real ones reaches nothing.
     init(pasteboard: NSPasteboard = .general,
          makeCapture: @escaping () -> Capturing = { CaptureSession() }, now: @escaping () -> Date = Date.init,
          settings: SessionSettings = SessionSettings(),
          deidentifying: Deidentifying? = nil, setup: ModelSetup? = nil, launcher: Launcher = Launcher(),
-         fixer: Fixer = Fixer(), checks: (() async -> [Check])? = nil) {
+         fixer: Fixer = Fixer(), files: SealedFiles? = nil, lookEvery: TimeInterval = 60, checks: (() async -> [Check])? = nil) {
         self.pasteboard = pasteboard
         self.makeCapture = makeCapture
         self.now = now
@@ -180,9 +183,13 @@ final class SessionModel: ObservableObject {
         self.setup = setup ?? .shared
         self.launcher = launcher
         deidentifyTest = DeidentifyTest(deidentifying: self.deidentifying)
+        recent = RecentSessions(files: files, deidentifying: self.deidentifying, settings: settings, now: now, lookEvery: lookEvery)
         checkup = Checkup(gather: checks ?? Checkup.everything(settings: settings, setup: self.setup), fixer: fixer)
         format = settings.format
         service = settings.service
+        recentWatch = recent.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
+        recent.namesAreOut = { [weak self] in self?.namesAreOut(of: $0) }
+        recent.wasDeleted = { [weak self] in self?.wasDeleted($0) }
         refreshDeidentify()
         // Downloaded, removed or found faulty. After the hop, since this
         // fires before the change.
@@ -199,119 +206,78 @@ final class SessionModel: ObservableObject {
 
     /// Looks at the model again. A transcript that was waiting for it is
     /// de-identified as soon as it can be.
-    func refreshDeidentify() {
-        availability = deidentifying.refresh()
-        if deidentifyError.isEmpty { deidentify() }
-    }
+    func refreshDeidentify() { recent.lookAtModel() }
 
-    /// Replaces names and other identifying details in the transcript. Run
-    /// for every session: as it stops, or once a missing model has arrived.
-    /// One that can't be done leaves the transcript as it was heard.
-    func deidentify() {
-        guard phase == .transcript, removal == nil, availability == .ready else { return }
-        let gen = generation, text = heard
-        deidentifyError = ""
-        phase = .working("De-identifying the transcript…")
-        Task {
-            do {
-                let done = try await deidentifying.transcript(text)
-                guard gen == generation else { return }
-                removal = Removal(done)
-                heard = ""
-            } catch {
-                guard gen == generation else { return }
-                // A model whose files failed their check says so itself.
-                if !(error is ModelCheckError) {
-                    deidentifyError = "The de-identification model couldn't be run. \(error.localizedDescription)"
-                }
-                refreshDeidentify()
-            }
-            phase = .transcript
-        }
+    private func namesAreOut(of id: UUID) {
+        if session?.id == id { removal = session?.transcript.map(Removal.init) }
     }
 
     /// The banner's button: runs the model again, or downloads it.
     func fixDeidentify() {
-        if availability == .ready { deidentify() } else { setup.install() }
+        if availability == .ready { session.map { tryAgain($0.id) } } else { setup.install() }
     }
 
+    /// Has another go at the names of a session, open or not.
+    func tryAgain(_ id: UUID) { recent.tryAgain(id) }
+
+    // MARK: recording
+
+    /// Whether a session can be started: from the Ready screen, or straight
+    /// from the last one's transcript.
+    var canStart: Bool {
+        switch phase {
+        case .idle, .transcript, .handoff: true
+        default: false
+        }
+    }
+
+    /// Leaves the transcript that is open, if one is, and listens.
     func start() {
-        guard phase == .idle else { return }
-        liveLines = []; stopwatch = Stopwatch(); elapsed = 0
+        guard canStart else { return }
+        leave()
         phase = .working("Starting…")
-        labels = (settings.micLabel, settings.systemLabel)
-        let echoCancellation = settings.echoCancellation
-        let capture = makeCapture()
-        self.capture = capture
-        let gen = generation
+        let recording = Recording(capture: makeCapture(), mic: settings.micLabel, system: settings.systemLabel, now: now)
+        self.recording = recording
+        let echoCancellation = settings.echoCancellation, last = ending
         Task {
+            await last?.value
+            let locale = await settings.transcriptionLocale()
+            guard self.recording === recording else { return }
             do {
-                try await capture.start(micLabel: labels.mic, systemLabel: labels.system,
-                                        locale: await settings.transcriptionLocale(),
-                                        echoCancellation: echoCancellation)
-            } catch {
-                guard gen == generation else { return }
-                self.capture = nil
-                phase = .error(error.localizedDescription); return
-            }
-            guard gen == generation else { _ = await capture.stop(); return }
-            run()
-            for await line in capture.live where gen == generation { heard(line) }
+                try await recording.start(locale: locale, echoCancellation: echoCancellation)
+                if self.recording === recording { phase = .recording }
+            } catch where self.recording === recording {
+                self.recording = nil
+                phase = .error(error.localizedDescription)
+            } catch {}
         }
     }
 
-    private func run() {
-        stopwatch.run(at: now())
-        phase = .recording
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.tick() }
-        }
-    }
-
-    private func halt() {
-        timer?.invalidate(); timer = nil
-        elapsed = stopwatch.halt(at: now())
-    }
-
-    func tick() {
-        elapsed = stopwatch.seconds(at: now())
-    }
+    func tick() { recording?.tick() }
 
     /// Nothing is heard while paused, and the clock stands still.
     func pause() {
         guard phase == .recording else { return }
-        capture?.pause()
-        timer?.invalidate(); timer = nil
-        elapsed = stopwatch.pause(at: now())
-        pauses.append(SessionPause(at: elapsed))
+        recording?.pause()
         phase = .paused
     }
 
     func resume() {
         guard phase == .paused else { return }
-        endPause()
-        capture?.resume()
-        run()
-    }
-
-    /// Notes how long the pause in hand lasted, as it ends. The session's
-    /// clock stood still meanwhile, so this is the only record of it.
-    private func endPause() {
-        guard let length = stopwatch.endPause(at: now()), !pauses.isEmpty else { return }
-        pauses[pauses.count - 1].length = length
+        recording?.resume()
+        phase = .recording
     }
 
     func stop() {
-        guard phase == .recording || phase == .paused, let capture else { return }
-        endPause()
-        halt()
+        guard phase == .recording || phase == .paused, let recording else { return }
         phase = .working("Finishing transcription…")
-        let gen = generation
+        let heard = recording.stop()
         Task {
-            let segments = await capture.stop()
-            guard gen == generation else { return }
-            self.capture = nil
-            finalize(segments)
+            let segments = await heard.value
+            guard self.recording === recording else { return }
+            self.recording = nil
+            keep(segments, mic: recording.mic, system: recording.system,
+                 KeptSession.Details(began: recording.began, stopped: recording.stopped, seconds: recording.elapsed, pauses: recording.pauses))
         }
     }
 
@@ -319,49 +285,86 @@ final class SessionModel: ObservableObject {
     /// hands one over. Only from a fresh start.
     func takeUp(_ segments: [Segment], mic: String, system: String, seconds: Int) {
         guard phase == .idle else { return }
-        labels = (mic, system)
-        elapsed = seconds
-        finalize(segments)
+        keep(segments, mic: mic, system: system,
+             KeptSession.Details(began: now() - TimeInterval(seconds), stopped: now(), seconds: seconds))
     }
 
-    /// Folds a line into the live strip: a speaker's in-progress line is
-    /// replaced by each newer one until it is final.
-    func heard(_ line: LiveLine) {
-        if let i = liveLines.lastIndex(where: { $0.speaker == line.speaker && !$0.isFinal }) {
-            liveLines[i] = line
-        } else {
-            liveLines.append(line)
-        }
-        if liveLines.count > Self.liveLimit { liveLines.removeFirst(liveLines.count - Self.liveLimit) }
-    }
-
-    private func finalize(_ segments: [Segment]) {
-        let turns = Transcript.turns(segments, mic: labels.mic, system: labels.system)
-        heard = Transcript.render(turns)
-        lineTimes = turns.map { Int($0.start) }
+    /// Makes what was heard a session of its own, and opens it. Its names are
+    /// removed in the background.
+    private func keep(_ segments: [Segment], mic: String, system: String, _ details: KeptSession.Details) {
+        let turns = Transcript.turns(segments, mic: mic, system: system)
+        let heard = Transcript.render(turns)
         guard !heard.isEmpty else {
             phase = .error("No speech was captured.\n\nUse Check permissions to see whether Relay can use the microphone and hear the call.")
             return
         }
+        var details = details
+        details.lineTimes = turns.map { Int($0.start) }
         let spoke = Set(turns.map(\.speaker))
-        silentSide = [labels.system, labels.mic].first { !spoke.contains($0) }.flatMap(SpeakerRole.init)
-        oneSidedNotice = Transcript.oneSidedNotice(segments, mic: labels.mic, system: labels.system)
-            ?? (silentSide == nil ? "" : "Heard the other party (\(labels.system)) but nothing from your side (\(labels.mic)). "
+        details.silentSide = [system, mic].first { !spoke.contains($0) }.flatMap(SpeakerRole.init)
+        details.oneSidedNotice = Transcript.oneSidedNotice(segments, mic: mic, system: system)
+            ?? (details.silentSide == nil ? "" : "Heard the other party (\(system)) but nothing from your side (\(mic)). "
                     + "Use Check to see whether Relay can use the microphone.")
-        phase = .transcript
-        refreshDeidentify()
+        show(KeptSession(details: details, heard: heard))
     }
 
-    /// Whether there is a transcript that hasn't been copied or saved as it
-    /// stands.
-    var hasUnkeptWork: Bool {
-        guard let text = handoffText?.text else { return !transcript.isEmpty }
-        return !handedOff.contains(text)
+    private func show(_ session: KeptSession) {
+        recent.add(session)
+        bringUp(session.id)
     }
 
-    /// Whether the app going now would lose something: that, or a session
-    /// still being heard or transcribed.
-    var wouldLoseSession: Bool { capture != nil || hasUnkeptWork }
+    /// Takes in a transcript that has been de-identified, and opens it.
+    func show(_ transcript: DeidentifiedTranscript, seconds: Int = 0, lineTimes: [Int] = [], pauses: [SessionPause] = []) {
+        show(KeptSession(details: .init(began: now() - TimeInterval(seconds), stopped: now(), seconds: seconds, lineTimes: lineTimes, pauses: pauses),
+                         transcript: transcript))
+    }
+
+    // MARK: recent sessions
+
+    /// Whether an earlier transcript can be opened: not while a session is
+    /// heard or transcribed, or something else is in progress.
+    var canOpen: Bool {
+        if case .working = phase { return false }
+        return recording == nil
+    }
+
+    /// Opens a recent session at its transcript, in place of what is there.
+    func open(_ id: UUID) {
+        guard canOpen, recent[id] != nil else { return }
+        leave()
+        bringUp(id)
+    }
+
+    private func bringUp(_ id: UUID) {
+        recent.open(id)
+        removal = session?.transcript.map(Removal.init)
+        phase = session == nil ? .idle : .transcript
+    }
+
+    /// Closes the open transcript, which stays among the recent ones. What
+    /// was copied from it stays on the clipboard.
+    private func leave() {
+        removal = nil
+        cleared = false
+        recent.close()
+    }
+
+    /// Deletes a session for good. Whoever calls this has asked.
+    func delete(_ id: UUID) { recent.delete(id) }
+
+    /// By hand or by a limit: what was copied from it goes too.
+    private func wasDeleted(_ id: UUID) {
+        if copied?.session == id { clearClipboard() }
+        // The open one is only ever deleted by hand.
+        guard session == nil, removal != nil || phase == .transcript || phase == .handoff else { return }
+        removal = nil
+        cleared = false
+        phase = .idle
+    }
+
+    /// Whether the app going now would lose something: a session still being
+    /// heard or transcribed, or one that isn't on the disk.
+    var wouldLoseSession: Bool { recording != nil || !recent.unsaved.isEmpty }
 
     /// Whether the checks can be opened: not while a session is being
     /// transcribed or something is in progress, since they take the screen.
@@ -392,7 +395,7 @@ final class SessionModel: ObservableObject {
     /// Leaves an error or the checks for the session as it stood: its
     /// transcript if it has one, or else a fresh start.
     func back() {
-        guard !transcript.isEmpty else { return newSession() }
+        guard session != nil else { return newSession() }
         phase = stage == .handoff ? .handoff : .transcript
         refreshDeidentify()
     }
@@ -405,11 +408,11 @@ final class SessionModel: ObservableObject {
     }
 
     /// Writes the hand-off text to the file the clinician chose: the one way
-    /// anything of a session gets onto the disk.
+    /// anything of a session gets onto the disk to be read.
     func save(to url: URL) throws {
-        guard let text = handoffText?.text else { throw CocoaError(.fileWriteUnknown) }
+        guard let text = handoffText?.text, let session else { throw CocoaError(.fileWriteUnknown) }
         try Data(text.utf8).write(to: url, options: .atomic)
-        handedOff.insert(text)
+        recent.wasHandedOff(session.id)
     }
 
     /// Whether the clinician has still to say that their account with the
@@ -422,7 +425,7 @@ final class SessionModel: ObservableObject {
     /// Copies the hand-off text and brings up the chosen service, to paste it
     /// into. Does nothing until the question about the account is answered.
     func handOff() {
-        guard !mustAskAboutAccount, let text = handoffText?.text, let removal else { return }
+        guard !mustAskAboutAccount, let text = handoffText?.text, let session else { return }
         // For this Mac only, so not for Universal Clipboard, and marked so
         // that clipboard managers don't keep it.
         pasteboard.prepareForNewContents(with: .currentHostOnly)
@@ -430,9 +433,9 @@ final class SessionModel: ObservableObject {
         item.setString(text, forType: .string)
         item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
         guard pasteboard.writeObjects([item]) else { return }
-        copied = Copied(text: text, transcript: removal.transcript.text, to: service, change: pasteboard.changeCount)
+        copied = Copied(text: text, session: session.id, to: service, change: pasteboard.changeCount)
         cleared = false
-        handedOff.insert(text)
+        recent.wasHandedOff(session.id)
         service.open(with: launcher)
     }
 
@@ -505,18 +508,32 @@ final class SessionModel: ObservableObject {
         }
     }
 
+    /// Back to the Ready screen. A transcript that was open is kept; a
+    /// session still being heard is given up.
     func newSession() {
-        generation += 1
-        timer?.invalidate(); timer = nil
-        stopwatch = Stopwatch()
-        if let capture { Task { _ = await capture.stop() } }
-        capture = nil
-        liveLines = []; heard = ""; removal = nil; lineTimes = []; pauses = []
-        silentSide = nil; oneSidedNotice = ""; deidentifyError = ""
-        clearClipboard()
-        cleared = false
-        handedOff = []
+        giveUpRecording()
+        leave()
         phase = .idle
         refreshDeidentify()
+    }
+
+    private func giveUpRecording() {
+        guard let recording else { return }
+        self.recording = nil
+        let last = ending, heard = recording.stop()
+        ending = Task {
+            await last?.value
+            _ = await heard.value
+        }
+    }
+
+    /// Ends everything for good, as Relay is uninstalled: nothing is written
+    /// or asked about after this, whatever was still being done.
+    func endEverything() {
+        giveUpRecording()
+        clearClipboard()
+        removal = nil
+        recent.end()
+        phase = .idle
     }
 }

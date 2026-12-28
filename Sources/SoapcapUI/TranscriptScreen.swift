@@ -33,8 +33,12 @@ struct TranscriptScreen: View {
             if let blocked = m.blocked {
                 BlockedBanner(why: blocked.why, fix: blocked.fix, setup: m.setup) { m.fixDeidentify() }
             }
-            TranscriptView(text: m.transcript, times: m.lineTimes, pauses: m.pauses,
-                           removal: m.removal, stepping: stepping, click: click)
+            if m.isRemovingNames {
+                WorkingView(message: "De-identifying the transcript…")
+            } else {
+                TranscriptView(text: m.transcript, times: m.lineTimes, pauses: m.pauses,
+                               removal: m.removal, stepping: stepping, click: click)
+            }
             if let removal = m.removal {
                 RemovalBar(removal: removal, searching: searching, change: change, step: step)
             }
@@ -49,7 +53,7 @@ struct TranscriptScreen: View {
                     Button("Hand off") { m.go(to: .handoff) }.buttonStyle(.borderedProminent)
                 }
                 Spacer()
-                LeaveButton(m: m)
+                LeaveButtons(m: m)
             }
         }
         .background { shortcuts }

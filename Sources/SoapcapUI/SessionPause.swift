@@ -1,7 +1,7 @@
 import Foundation
 
 /// A pause in a session: where in the session it fell, and how long it lasted.
-struct SessionPause: Hashable {
+struct SessionPause: Hashable, Codable {
     /// The session's clock when Pause was pressed, in seconds. The clock
     /// stands still through a pause, so this is the time on both sides of it.
     let at: Int

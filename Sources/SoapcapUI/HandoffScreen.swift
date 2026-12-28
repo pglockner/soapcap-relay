@@ -115,14 +115,14 @@ struct HandoffScreen: View {
             .labelsHidden().fixedSize()
             Button("Save as text…", action: save)
             Spacer()
-            LeaveButton(m: m)
+            LeaveButtons(m: m)
         }
     }
 
     private func save() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.plainText]
-        panel.nameFieldStringValue = "Session \(Date().formatted(.iso8601.year().month().day().dateSeparator(.dash))).txt"
+        panel.nameFieldStringValue = "Session \((m.session?.details.began ?? Date()).formatted(.iso8601.year().month().day().dateSeparator(.dash))).txt"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try m.save(to: url) } catch { saveError = error.localizedDescription }
     }
