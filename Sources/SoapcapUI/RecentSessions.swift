@@ -385,6 +385,8 @@ import SoapcapDeidentify
         switch kind {
         case .refused:
             await read(again: true)
+        case .unreadable:
+            await read()
         case .keyGone:
             // The key may have come back, or another copy have made a new one.
             await files.unlock(toWrite: false, again: true)
@@ -393,7 +395,7 @@ import SoapcapDeidentify
             await read()
         case .damaged:
             damaged.forEach(deleteFile)
-        case .notWritten, .unreadable:
+        case .notWritten:
             sweep()
         case .newer:
             break
@@ -406,7 +408,9 @@ import SoapcapDeidentify
         func count(_ n: Int, _ one: String, _ more: String) -> String { n == 1 ? "1 transcript \(one)" : "\(n) transcripts \(more)" }
         var all: [Notice] = []
         let needingOldKey = needingOldKey
-        if needingOldKey == nil {
+        // Once it can be read again, that isn't known to be all until it was.
+        let isUnreadable = needingOldKey == nil || !hasLooked && notices.contains { $0.kind == .unreadable }
+        if isUnreadable {
             all.append(Notice(kind: .unreadable, text: "Relay can't look into the folder your transcripts are kept in just now, and keeps trying. Any not saved are lost when you quit.", fix: "Try again"))
         }
         switch files.lock {
@@ -418,10 +422,11 @@ import SoapcapDeidentify
             break
         case .keyGone:
             all.append(Notice(kind: .keyGone, text: "\(count(needingOldKey?.count ?? 0, "from earlier can't be opened: its key is", "from earlier can't be opened: their key is")) no longer on this Mac. Until you remove them, new ones are lost when you quit.", fix: "Remove them"))
-        case .open where !(unwritten.isEmpty && undeleted.isEmpty):
-            all.append(Notice(kind: .notWritten, text: "Relay can't save or delete transcripts on this Mac just now, and keeps trying. Any not saved are lost when you quit. \(writeError)", fix: "Try again"))
         case .open, .closed:
             break
+        }
+        if !isUnreadable, !undeleted.isEmpty || files.lock == .open && !unwritten.isEmpty {
+            all.append(Notice(kind: .notWritten, text: "Relay can't save or delete transcripts on this Mac just now, and keeps trying. Any not saved are lost when you quit. \(writeError)", fix: "Try again"))
         }
         if !damaged.isEmpty {
             all.append(Notice(kind: .damaged, text: "\(count(damaged.count, "is damaged and", "are damaged and")) can't be opened.", fix: "Remove"))
