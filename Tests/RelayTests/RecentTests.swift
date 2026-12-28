@@ -402,7 +402,8 @@ import XCTest
         XCTAssertEqual(desk.model.recent.missed, 0, "it is back after it was read")
     }
 
-    func testI3_whatWentIsSaidUntilTheNextOneIsKept() async throws {
+    /// Whoever is back from a break may record before looking at the list.
+    func testI3_whatWentIsStillSaidOnceTheNextOneIsKept() async throws {
         let desk = Desk(now: Date())
         await desk.sessions(1)
         desk.now += 8 * day
@@ -411,10 +412,15 @@ import XCTest
         XCTAssertEqual(desk.model.recent.missed, 1)
         await desk.another()
         await desk.isKept()
-        XCTAssertEqual(desk.model.recent.missed, 0)
-        XCTAssertFalse(desk.defaults.written.isEmpty, "nothing was stored, so this shows less")
+        XCTAssertEqual(desk.model.recent.missed, 1, "it is gone before anyone saw it")
         await desk.reopen()
+        XCTAssertEqual(desk.model.recent.missed, 1)
+        desk.model.showRecent()
+        let screen = await desk.screen()
+        XCTAssertTrue(screen.text.contains("1 transcript you hadn’t handed off was deleted after 7 days."), screen.text)
+        await screen.pressExpected("Dismiss")
         XCTAssertEqual(desk.model.recent.missed, 0)
+        XCTAssertEqual(desk.model.recent.sessions.count, 1)
     }
 
     /// One whose names are still in it isn't encrypted, or on the disk at all.
@@ -1439,6 +1445,8 @@ import XCTest
             XCTAssertEqual(watch.questions.count, !stuck && keyGoes && binned ? 0 : 1, "\(what): \(said)")
             if stuck || !keyGoes { XCTAssertFalse(said.contains("is gone. Drag"), "\(what): it says that all is gone: \(said)") }
             XCTAssertEqual(said.contains("encrypted"), stuck, "\(what): what is left is encrypted: \(said)")
+            // It may come back with a backup of the keychain.
+            XCTAssertFalse(said.contains("nobody can"), "\(what): \(said)")
             XCTAssertEqual(said.contains("keychain"), !keyGoes, "\(what): \(said)")
             XCTAssertEqual(said.contains("Drag Soapcap Relay itself"), !binned, "\(what): \(said)")
             XCTAssertEqual(shown.map(\.lastPathComponent), stuck ? ["Soapcap Relay"] : [], "\(what): what Finder shows")

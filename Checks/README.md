@@ -19,7 +19,7 @@ the one `SOAPCAP_DEIDENTIFY_MODEL` names, and say SKIP when there is none.
 `--notes` stops unless `RELAY_NOTES_MODEL` names the model to write with.
 
 **The checks are fixed.** `check.sh`, `Checks/` and `Tests/RelayTests/` are as
-they are at the tag `checks-v18`, and a run says so, and fails, when they
+they are at the tag `checks-v19`, and a run says so, and fails, when they
 aren't. When one looks wrong, write down why and leave it. The tests call the
 app by the names they were given (`Removal`, `DeidentifiedTranscript`,
 `HandoffText`, `SessionModel.handoffText`, `Launcher`, `AppDelegate.session`,
@@ -85,7 +85,7 @@ window is counted instead, and the clipboard and settings are stand-ins.
 | H2 | A plain build, and one with `RELAY_TEST_SESSIONS=0`, holds no made-up session; a trial build holds all nine, and “Names to catch” has what it is for. In the running app the Test menu lists them by name and length, only from the Ready screen, and one chosen is de-identified by the real model; without them there is no such menu. `notarize.sh` refuses a trial build and sends a plain one. Nothing opens a file of the user's own |
 | I1 | The next session starts from the last one's transcript while its names are still being removed, and that changes nothing on its screen; two calls are never heard at once; both sides end before either is transcribed; names are removed one session at a time, in order |
 | I2 | The file, opened with the key the checks hold, has the transcript and its details and nothing else: no name that was replaced, no word removed by hand; nothing in it can be read without the key, and its name says nothing. Written once the names are out, and again at each removal, Undo and tag; an Undo that can't be written costs no file, unless another removed word is still in it. Only this account can look into the folder. After a new launch it is as it was left, but for Undo, and the next removal takes a new number. A file of format 1, kept with the checks, still opens as it was; what a file doesn't say is as it begins |
-| I3 | To the second, seven days after Stop: at launch, while running and on waking, handed off or not. The open one goes when it is left. Files that can't be opened go by when they were written. How many went that were never handed off is said in Recent, with no tag or date, until that is dismissed or the next one is kept |
+| I3 | To the second, seven days after Stop: at launch, while running and on waking, handed off or not. The open one goes when it is left. Files that can't be opened go by when they were written. How many went that were never handed off is said in Recent, with no tag or date, until that is dismissed |
 | I4 | Over fifteen, saving a new one takes the oldest that were handed off, down to fifteen, passing over the open one; a hand-off takes none, and neither does writing one again; one still waiting never goes; one with its names in doesn't count |
 | I5 | Off at first; on, a day after the last copy or save, and never past the seven days |
 | I6 | One that failed or waits for the model is nowhere on the disk, can be read and tried again, can't be handed off, and holds up no other |
