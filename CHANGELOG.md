@@ -9,6 +9,11 @@
 - The copy button names the session it copies by the time it began
 - Only one copy of Relay can be open at a time. If you open a second, it says so
 - Relay now comes as a disk image. To update, quit Relay, open the image, drag Soapcap Relay into Applications and choose **Replace**. If you open it without installing it, it tells you
+- Starting a session now says **Wait to begin…** until both sides are ready, then **You can begin**. The menu bar shows it too. Nothing said before that is kept, and you can cancel (0.2.1)
+- Lines stay in order when the call's audio comes up late or one side drops out (0.2.1)
+- When you say the client's own words back, your line is no longer taken for an echo and left out (0.2.1)
+- Stopping always comes to an end, even if macOS's speech recognition gets stuck with one side. What was transcribed by then is kept, and the transcript says that some may be missing (0.2.1)
+- **Report a Problem** includes how long the last start took (0.2.1)
 
 ## 0.1 (2026-12-22 – 2026-12-24)
 
