@@ -15,11 +15,12 @@ struct StartingScreen: View {
         VStack(spacing: 16) {
             Spacer()
             SessionClock(title: "", symbol: "microphone", tint: .secondary, elapsed: 0, isWaiting: true, signal: .wait)
-            // The buttons of the session to come, in their places. Cancel
-            // isn't put there: an impatient second click on Start would hit it.
+            // The buttons of the session to come, in their places, and both
+            // gray: red would look like something to click. Cancel isn't put
+            // there: an impatient second click on Start would hit it.
             HStack {
                 Button("Pause") {}
-                StopButton {}
+                Button("Stop") {}
             }
             .disabled(true)
             // The room of the one line a session has here; the rest runs on
