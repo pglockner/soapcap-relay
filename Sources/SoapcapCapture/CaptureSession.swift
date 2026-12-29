@@ -31,11 +31,14 @@ protocol CaptureSide: AnyObject, Sendable {
     func endInput() async
     /// Every segment, once the recognizer is through what was heard.
     func finish() async -> [Segment]
+    /// The speaker, if not all that was heard could be transcribed.
+    var unfinished: String? { get }
 }
 
 extension CaptureSide {
     /// A stand-in may be up from the first.
     func start() async throws {}
+    var unfinished: String? { nil }
 }
 
 /// Captures the microphone and the Mac's audio output together and
@@ -48,18 +51,23 @@ public final class CaptureSession: @unchecked Sendable {
     public let waits: AsyncStream<CaptureWait>
     private let waitContinuation: AsyncStream<CaptureWait>.Continuation
     private let time: SessionTime
+    private let patience: Duration
     private var sides: [any CaptureSide]
+    /// Whose words may be missing at the end, once it is stopped.
+    public private(set) var unfinished: [String] = []
     /// Makes the microphone and the call's audio, given whether to cancel echo.
     private let sources: (Bool) -> (microphone: AudioSource, call: AudioSource)
 
     public convenience init() { self.init(sides: []) }
 
     /// Tests give sides that are already up, or sources and a clock of their own.
-    init(sides: [any CaptureSide] = [], time: SessionTime = SessionTime(), sources: @escaping (Bool) -> (microphone: AudioSource, call: AudioSource) = {
+    init(sides: [any CaptureSide] = [], time: SessionTime = SessionTime(), patience: Duration = Patience.usual,
+         sources: @escaping (Bool) -> (microphone: AudioSource, call: AudioSource) = {
         (MicrophoneSource(engine: SystemInputEngine(cancelsEcho: $0)), SystemAudioSource())
     }) {
         self.sides = sides
         self.time = time
+        self.patience = patience
         self.sources = sources
         (live, liveContinuation) = AsyncStream.makeStream(of: LiveLine.self)
         (waits, waitContinuation) = AsyncStream.makeStream(of: CaptureWait.self)
@@ -74,13 +82,14 @@ public final class CaptureSession: @unchecked Sendable {
     public func start(micLabel: String = "Therapist", systemLabel: String = "Client",
                       locale: Locale = Locale(identifier: Locale.current.identifier),
                       echoCancellation: Bool = true) async throws {
+        defer { waitContinuation.finish() }
         let continuation = liveContinuation
         waitContinuation.yield(.speechModel)
         var made: [Track] = []
         let sources = sources(echoCancellation)
         for (source, label) in [(sources.microphone, micLabel), (sources.call, systemLabel)] {
             let transcriber = try await Recognizer.transcriber(locale: locale, live: true)
-            made.append(Track(source: source, speaker: label, transcriber: transcriber, time: time) { continuation.yield($0) })
+            made.append(Track(source: source, speaker: label, transcriber: transcriber, time: time, patience: patience) { continuation.yield($0) })
         }
         try await StartTimes.time("speech model there") { try await Recognizer.prepare(made.map(\.module), locale: locale) }
         try Task.checkCancellation()
@@ -134,18 +143,22 @@ public final class CaptureSession: @unchecked Sendable {
 
     /// Ends capture and returns both sides' segments, ready for `Transcript.render`.
     public func stop() async -> [Segment] {
+        // Nothing more is taken in from here on, however long macOS takes.
+        pause()
         let segments = await Self.finish(sides)
+        unfinished = sides.compactMap(\.unfinished)
         sides = []
         liveContinuation.finish()
         return segments
     }
 
-    /// Both sides stop listening before either is transcribed: the first one's
-    /// recognizer takes a moment, in which the other would still be heard.
+    /// Both sides stop listening before either is transcribed, and neither
+    /// waits for the other.
     private static func finish(_ sides: [any CaptureSide]) async -> [Segment] {
-        for side in sides { await side.endInput() }
+        await withTaskGroup { group in for side in sides { group.addTask { await side.endInput() } } }
+        let finishing = sides.map { side in Task { await side.finish() } }
         var segments: [Segment] = []
-        for side in sides { segments += await side.finish() }
+        for side in finishing { segments += await side.value }
         return segments
     }
 }

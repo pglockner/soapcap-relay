@@ -139,6 +139,40 @@ import XCTest
         XCTAssertEqual(m.phase, .idle)
     }
 
+    /// The recognizer got stuck with one side. The other's words are there,
+    /// and it is said whose may be missing.
+    func testASideThatCouldNotBeFinishedIsSaid() async {
+        final class HalfCapture: Capturing {
+            let live = AsyncStream<LiveLine> { $0.finish() }
+            let segments: [Segment], unfinished: [String]
+            init(_ segments: [Segment], _ unfinished: [String]) { (self.segments, self.unfinished) = (segments, unfinished) }
+            func start(micLabel: String, systemLabel: String, locale: Locale, echoCancellation: Bool) async throws {}
+            func pause() {}
+            func resume() {}
+            func stop() async -> [Segment] { segments }
+        }
+        func stopped(_ segments: [Segment], _ unfinished: [String]) async -> SessionModel {
+            let m = model { HalfCapture(segments, unfinished) }
+            m.start()
+            await waitFor("the start") { m.phase == .recording }
+            m.stop()
+            await waitFor("the end") { m.recording == nil }
+            return m
+        }
+        let therapist = Segment(speaker: "Therapist", id: 1, text: "How was the week?")
+        var m = await stopped([therapist], ["Client"])
+        XCTAssertEqual(m.phase, .transcript)
+        XCTAssertTrue(m.transcript.contains("How was the week?"))
+        XCTAssertTrue(m.notice.contains("couldn’t finish transcribing the other party’s side (Client)"), m.notice)
+        XCTAssertFalse(m.notice.contains("Use Check"), "it blames the call's audio: \(m.notice)")
+        XCTAssertEqual(m.silentSide?.isClient, true)
+        m = await stopped([therapist, Segment(speaker: "Client", start: 2, id: 1, text: "Rough.")], ["Therapist"])
+        XCTAssertTrue(m.notice.contains("couldn’t finish transcribing your side (Therapist)"), m.notice)
+        m = await stopped([], ["Therapist", "Client"])
+        guard case .error(let why) = m.phase else { return XCTFail("\(m.phase)") }
+        XCTAssertTrue(why.contains("speech recognition stopped answering"), why)
+    }
+
     /// With the real capture, the report has every step's time, and the steps
     /// of a start that was given up and comes up late stay out of the next's.
     func testTheReportHasHowLongTheLastStartTook() async throws {

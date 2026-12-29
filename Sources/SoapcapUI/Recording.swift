@@ -110,6 +110,9 @@ import SoapcapCore
         return task
     }
 
+    /// Once it is transcribed, the speakers whose last words may be missing.
+    var unfinished: [String] { capture.unfinished }
+
     /// Folds a line into the live strip: a speaker's in-progress line is
     /// replaced by each newer one until it is final.
     func heard(_ line: LiveLine) {

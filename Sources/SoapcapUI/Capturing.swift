@@ -14,12 +14,15 @@ protocol Capturing: AnyObject {
     func pause()
     func resume()
     func stop() async -> [Segment]
+    /// Once stopped, the speakers of whom not all could be transcribed.
+    var unfinished: [String] { get }
 }
 
 /// A stand-in has nothing to wait for, and nothing it hears before its time.
 extension Capturing {
     var waits: AsyncStream<CaptureWait> { AsyncStream { $0.finish() } }
     func begin() {}
+    var unfinished: [String] { [] }
 }
 
 extension CaptureSession: Capturing {}

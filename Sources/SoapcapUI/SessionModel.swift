@@ -317,7 +317,7 @@ final class SessionModel: ObservableObject {
             let segments = await heard.value
             guard self.recording === recording else { return }
             self.recording = nil
-            keep(segments, mic: recording.mic, system: recording.system,
+            keep(segments, mic: recording.mic, system: recording.system, unfinished: recording.unfinished,
                  KeptSession.Details(began: recording.began, stopped: recording.stopped, seconds: recording.elapsed, pauses: recording.pauses))
         }
     }
@@ -332,11 +332,12 @@ final class SessionModel: ObservableObject {
 
     /// Makes what was heard a session of its own, and opens it. Its names are
     /// removed in the background.
-    private func keep(_ segments: [Segment], mic: String, system: String, _ details: KeptSession.Details) {
+    private func keep(_ segments: [Segment], mic: String, system: String, unfinished: [String] = [], _ details: KeptSession.Details) {
         let turns = Transcript.turns(segments, mic: mic, system: system)
         let heard = Transcript.render(turns)
         guard !heard.isEmpty else {
-            phase = .error("No speech was captured.\n\nUse Check permissions to see whether Relay can use the microphone and hear the call.")
+            phase = .error(!unfinished.isEmpty ? "The session couldn’t be transcribed.\n\nmacOS’s speech recognition stopped answering before it gave any words." :
+                "No speech was captured.\n\nUse Check permissions to see whether Relay can use the microphone and hear the call.")
             return
         }
         var details = details
@@ -346,6 +347,12 @@ final class SessionModel: ObservableObject {
         details.oneSidedNotice = Transcript.oneSidedNotice(segments, mic: mic, system: system)
             ?? (details.silentSide == nil ? "" : "Heard the other party (\(system)) but nothing from your side (\(mic)). "
                     + "Use Check to see whether Relay can use the microphone.")
+        if !unfinished.isEmpty {
+            // Instead of the silent side's notice: it isn't the microphone's or the call's fault.
+            let sides = unfinished.map { $0 == mic ? "your side (\(mic))" : "the other party’s side (\(system))" }
+            details.oneSidedNotice = "Relay couldn’t finish transcribing \(sides.joined(separator: " or ")): macOS’s speech recognition stopped answering. "
+                + "Some of what was said there may be missing."
+        }
         let session = KeptSession(details: details, heard: heard)
         lastStopped = session.id
         show(session)

@@ -10,20 +10,27 @@ final class Track: CaptureSide, @unchecked Sendable {
     private let analyzer: SpeechAnalyzer
     private let onLive: @Sendable (LiveLine) -> Void
     private let time: SessionTime
+    let patience: Patience
     private let input = AsyncStream.makeStream(of: AnalyzerInput.self)
     private let lock = NSLock()
     private var times = SoundTimes()
+    private var hasSound = false
+    private var segments: [Segment] = []
+    /// The recognizer's latest guess at what follows them.
+    private var guess: AttributedString?
+    private var gaveUp = false
     private var paused = false
     private var ended = false
-    private var results: Task<[Segment], Never>?
+    private var results: Task<Void, Never>?
 
     /// `time` is the session's, which both sides go by.
-    init(source: AudioSource, speaker: String, transcriber: SpeechTranscriber, time: SessionTime = SessionTime(),
+    init(source: AudioSource, speaker: String, transcriber: SpeechTranscriber, time: SessionTime = SessionTime(), patience: Duration = Patience.usual,
          onLive: @escaping @Sendable (LiveLine) -> Void) {
         self.source = source
         self.speaker = speaker
         self.transcriber = transcriber
         self.time = time
+        self.patience = Patience(patience)
         self.onLive = onLive
         analyzer = SpeechAnalyzer(modules: [transcriber])
     }
@@ -41,29 +48,43 @@ final class Track: CaptureSide, @unchecked Sendable {
         try await source.start(format: format) { [weak self] buffer in
             if let self, self.takesIn(buffer) { continuation.yield(AnalyzerInput(buffer: buffer)) }
         }
+        // Given up while macOS was busy with it: `finish()` closes it.
+        try Task.checkCancellation()
+        await analyzer.setVolatileRangeChangedHandler { [patience] _, _, _ in patience.sign() }
         try await StartTimes.time("recognizer started") { try await analyzer.start(inputSequence: input.stream) }
         let transcriber = transcriber, speaker = speaker, onLive = onLive
         results = Task { [weak self] in
-            var segments: [Segment] = []
             do {
                 for try await result in transcriber.results {
                     let text = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
                     if !text.isEmpty { onLive(LiveLine(speaker: speaker, text: text, isFinal: result.isFinal)) }
-                    if result.isFinal {
-                        segments += Segmenter.segments(in: result.text, speaker: speaker, firstID: segments.count + 1,
-                                                       place: { self?.place($0) ?? ($0, false) })
-                    }
+                    self?.take(result.text, isFinal: result.isFinal)
                 }
-            } catch {}
-            return segments
+            } catch is CancellationError {} catch { self?.lock.withLock { self?.gaveUp = true } }
         }
+    }
+
+    private func take(_ text: AttributedString, isFinal: Bool) {
+        patience.sign()
+        let new = isFinal ? cut(text) : []
+        lock.withLock {
+            segments += new
+            guess = isFinal ? nil : text
+        }
+    }
+
+    private func cut(_ text: AttributedString) -> [Segment] {
+        Segmenter.segments(in: text, speaker: speaker, firstID: lock.withLock { segments.count } + 1, place: place)
     }
 
     /// Notes where in the session `buffer` belongs, if it is to be heard at all.
     private func takesIn(_ buffer: AVAudioPCMBuffer) -> Bool {
         let length = Double(buffer.frameLength) / buffer.format.sampleRate
-        guard !isPaused, let (start, isSure) = time.place(heard: (buffer as? HeardBuffer)?.heard, length: length) else { return false }
-        lock.withLock { times.add(length: length, start: start, isSure: isSure) }
+        guard length > 0, !isPaused, let (start, isSure) = time.place(heard: (buffer as? HeardBuffer)?.heard, length: length) else { return false }
+        lock.withLock {
+            times.add(length: length, start: start, isSure: isSure)
+            hasSound = true
+        }
         return true
     }
 
@@ -76,19 +97,42 @@ final class Track: CaptureSide, @unchecked Sendable {
         set { lock.withLock { paused = newValue } }
     }
 
+    /// The speaker, if not all that was heard could be transcribed.
+    var unfinished: String? { lock.withLock { gaveUp } ? speaker : nil }
+
     func endInput() async {
         guard lock.withLock({ defer { ended = true }; return !ended }) else { return }
-        await source.stop()
+        // Core Audio can be stuck too. What it still sends isn't taken in.
+        _ = await patience.outlasts { [source] in await source.stop() }
+        isPaused = true
         input.continuation.finish()
     }
 
-    /// Stops the source if it still runs, lets the recognizer finish what it has, and returns every segment.
+    /// Stops the source if it still runs, lets the recognizer finish what it
+    /// has, and returns every segment. If the recognizer is stuck, those it
+    /// has given so far.
     func finish() async -> [Segment] {
         await endInput()
-        // A track that never started has nothing to finish, and a recognizer
-        // that was never started never says it has.
+        // A track that never started has nothing to finish.
         guard let results else { return [] }
-        try? await analyzer.finalizeAndFinishThroughEndOfInput()
-        return await results.value
+        let analyzer = analyzer
+        // A recognizer that was given no sound never says it is through.
+        guard lock.withLock({ hasSound }) else {
+            results.cancel()
+            Task { await analyzer.cancelAndFinishNow() }
+            return []
+        }
+        let isThrough = await patience.outlasts {
+            try? await analyzer.finalizeAndFinishThroughEndOfInput()
+            await results.value
+        }
+        if !isThrough {
+            results.cancel()
+            Task { await analyzer.cancelAndFinishNow() }
+            lock.withLock { gaveUp = true }
+        }
+        // Left over only if it didn't get to the end.
+        let rest = lock.withLock { guess }.map(cut) ?? []
+        return lock.withLock { segments } + rest
     }
 }
