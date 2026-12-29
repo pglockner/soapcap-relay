@@ -99,3 +99,7 @@ a choice about de-identifying.
 - `SessionModelTests.testTheDeidentifyCheckFollowsTheModelFiles`: the model is part of setup, not optional
 - `SessionModelTests.testChosenLabelsAndLanguageReachCaptureTheTranscriptAndTheNote`: labels are chosen roles, and there is no note
 - `TranscriptTests.testDropsMicSideEchoOfSystemSideUtterance`: an echo is known by when each word was heard, so the lines have their words' times, and the echo comes with the words and not after them
+- `TranscriptTests.testKeepsOverlappingTimeButDifferentContent`: the lines have their words' times, by which an echo is told; without them nothing would be one
+- `TranscriptTests.testKeepsSameContentFarApartInTime`: the lines have their words' times, by which an echo is told; without them nothing would be one
+- `TranscriptTests.testKeepsLongerMicSegmentAShortReplyRepeats`: the lines have their words' times, by which an echo is told; without them nothing would be one
+- `TranscriptTests.testNeverDropsBackchannelBelowMinWords`: the lines have their words' times, by which an echo is told; and the same word twice is still one

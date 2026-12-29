@@ -74,6 +74,7 @@ public enum Transcript {
     public static func removingEchoes(_ segments: [Segment], mic: String, system: String,
                                       _ dedupe: Dedupe = Dedupe()) -> [Segment] {
         guard !mic.isEmpty, !system.isEmpty, mic != system else { return segments }
+        // When each word was heard on the other side; one echoes only once.
         var heard: [String: [Double]] = [:]
         for word in segments.filter({ $0.speaker == system }).flatMap(\.words) {
             if let start = word.start { heard[plain(word.text), default: []].append(start) }
@@ -82,11 +83,16 @@ public enum Transcript {
             guard m.speaker == mic else { return true }
             let said = m.words.map { (text: plain($0.text), start: $0.start) }.filter { !$0.text.isEmpty }
             guard Set(said.map(\.text)).count >= dedupe.minWords else { return true }
-            let echoed = said.filter { word in
-                guard let start = word.start else { return false }
-                return heard[word.text, default: []].contains { dedupe.lag.contains(start - $0) }
+            var left = heard, echoed = 0
+            for word in said {
+                guard let start = word.start,
+                      let i = left[word.text]?.firstIndex(where: { dedupe.lag.contains(start - $0) }) else { continue }
+                left[word.text]?.remove(at: i)
+                echoed += 1
             }
-            return Double(echoed.count) < dedupe.threshold * Double(said.count)
+            guard Double(echoed) >= dedupe.threshold * Double(said.count) else { return true }
+            heard = left
+            return false
         }
     }
 
@@ -99,6 +105,13 @@ public enum Transcript {
             + "Use Check to see whether Relay can hear what the Mac is playing."
     }
 
-    /// A word without its capitals and punctuation.
-    private static func plain(_ word: String) -> String { word.lowercased().filter { $0.isLetter || $0.isNumber } }
+    /// A word without its capitals and punctuation, but for what is between
+    /// two digits: "3.5" isn't "35", nor "10:30" "1030".
+    private static func plain(_ word: String) -> String {
+        let all = Array(word.lowercased())
+        return String(all.indices.filter { i in
+            all[i].isLetter || all[i].isNumber
+                || i > 0 && i + 1 < all.count && all[i - 1].isNumber && all[i + 1].isNumber
+        }.map { all[$0] })
+    }
 }

@@ -41,6 +41,24 @@ final class EchoTests: XCTestCase {
         }
     }
 
+    /// A word sounds once, so it echoes once: in one line, or in the next.
+    func testOneWordOfTheClientsIsNotTheEchoOfSeveral() {
+        func quick(_ speaker: String, _ start: Double, _ text: String) -> Segment {
+            var line = said(speaker, start, text)
+            for i in line.words.indices { line.words[i].start = start + 0.1 * Double(i) }
+            return line
+        }
+        XCTAssertEqual(kept([quick("Client", 40, "No, stop."), quick("Therapist", 40.05, "No, no, no, stop talking.")]), ["No, no, no, stop talking."])
+        XCTAssertEqual(kept([quick("Client", 40, "No, stop."), quick("Therapist", 40.05, "No, stop."), quick("Therapist", 40.2, "No, stop.")]), ["No, stop."])
+    }
+
+    func testNumbersThatOnlyShareTheirDigitsAreDifferent() {
+        for (theirs, mine) in [("take 3.5 now", "take 35 now"), ("around 10:30 then", "around 1030 then")] {
+            XCTAssertEqual(kept([said("Client", 1, theirs), said("Therapist", 1.1, mine)]), [mine])
+            XCTAssertEqual(kept([said("Client", 1, theirs), said("Therapist", 1.1, theirs + ".")]), [])
+        }
+    }
+
     func testAWordTheClockCannotPlaceIsNotAnEcho() {
         let client = said("Client", 1, "I barely slept at all"), echo = said("Therapist", 1.15, "I barely slept at all")
         for side in ["Client", "Therapist"] {

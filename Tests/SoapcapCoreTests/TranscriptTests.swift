@@ -22,26 +22,28 @@ final class TranscriptTests: XCTestCase {
     }
 
     func testKeepsOverlappingTimeButDifferentContent() {
-        XCTAssertEqual(render([seg("Client", 0, 2, 1, "How was your week"),
-                               seg("Therapist", 1, 2, 2, "I have been stressed")]),
+        XCTAssertEqual(render([said("Client", 0, "How was your week"),
+                               said("Therapist", 0.1, "I have been stressed")]),
                        "Client: How was your week\nTherapist: I have been stressed")
     }
 
     func testKeepsSameContentFarApartInTime() {
-        XCTAssertEqual(render([seg("Client", 0, 2, 1, "going overall"),
-                               seg("Therapist", 60, 61, 2, "going overall")]),
+        XCTAssertEqual(render([said("Client", 0, "going overall"),
+                               said("Therapist", 60, "going overall")]),
                        "Client: going overall\nTherapist: going overall")
     }
 
     func testKeepsLongerMicSegmentAShortReplyRepeats() {
-        XCTAssertEqual(render([seg("Therapist", 0, 2, 1, "So you barely slept this week"),
-                               seg("Client", 2.5, 3, 2, "barely slept")]),
+        XCTAssertEqual(render([said("Therapist", 0, "So you barely slept this week"),
+                               said("Client", 0.6, "barely slept")]),
                        "Therapist: So you barely slept this week\nClient: barely slept")
     }
 
     func testNeverDropsBackchannelBelowMinWords() {
-        XCTAssertEqual(render([seg("Client", 0, 1, 1, "Okay"), seg("Therapist", 0.5, 1, 2, "Okay")]),
+        XCTAssertEqual(render([said("Client", 0, "Okay"), said("Therapist", 0.1, "Okay")]),
                        "Client: Okay\nTherapist: Okay")
+        XCTAssertEqual(render([said("Client", 0, "Yeah, yeah."), said("Therapist", 0.1, "Yeah, yeah.")]),
+                       "Client: Yeah, yeah.\nTherapist: Yeah, yeah.")
     }
 
     func testNoDedupeKeepsEverything() {
