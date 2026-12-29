@@ -139,6 +139,30 @@ import XCTest
         XCTAssertEqual(m.phase, .idle)
     }
 
+    /// With the real capture, the report has every step's time, and the steps
+    /// of a start that was given up and comes up late stay out of the next's.
+    func testTheReportHasHowLongTheLastStartTook() async throws {
+        let first = (SpokenSource(), SpokenSource()), second = (SpokenSource(), SpokenSource())
+        var sources = [first, second]
+        let m = model { let these = sources.removeFirst(); return CaptureSession(sources: { _ in these }) }
+        first.0.comeUp()
+        m.start()
+        await waitFor("the microphone") { m.recording?.waitsFor == .callAudio || m.phase != .starting }
+        try XCTSkipUnless(m.phase == .starting, "there is no speech recognition on this Mac")
+        m.cancelStart()
+        m.start()
+        first.1.comeUp()
+        second.0.comeUp()
+        second.1.comeUp()
+        await waitFor("the next start") { m.phase == .recording }
+        let line = #/\d+\.\d\d (last session over|speech model there|recognizer started|microphone side up|call side up|begun)(, took \d+\.\d\d)?/#
+        let steps = ProblemReport.current.lastStart
+        XCTAssertEqual(steps.filter { $0.wholeMatch(of: line) == nil }, [], "there is more in it than durations")
+        XCTAssertEqual(steps.count, 7, "\(steps)")
+        XCTAssertTrue(ProblemReport.current.body.hasSuffix(" GB\nLast start, in seconds from the click:\n" + steps.joined(separator: "\n")), ProblemReport.current.body)
+        m.newSession()
+    }
+
     /// Made-up speech at the microphone while the call side is still coming
     /// up, transcribed for real.
     func testNothingSaidBeforeYouCanBeginIsInTheTranscript() async throws {

@@ -1,4 +1,5 @@
 import AppKit
+import SoapcapCapture
 import SwiftUI
 
 /// An email to the developer with what is worth knowing about this copy
@@ -9,11 +10,14 @@ struct ProblemReport {
     var version: AppVersion
     var macOS: String
     var memoryGB: Int
+    /// How long each step of the last start took. Durations and nothing else.
+    var lastStart: [String] = []
 
     static var current: ProblemReport {
         ProblemReport(version: .current,
                       macOS: ProcessInfo.processInfo.operatingSystemVersionString,
-                      memoryGB: Int(ProcessInfo.processInfo.physicalMemory >> 30))
+                      memoryGB: Int(ProcessInfo.processInfo.physicalMemory >> 30),
+                      lastStart: StartTimes.last)
     }
 
     var subject: String { "Soapcap Relay \(version.text): a problem" }
@@ -24,7 +28,7 @@ struct ProblemReport {
         Soapcap Relay \(version.text)
         macOS \(macOS)
         Memory \(memoryGB) GB
-        """
+        """ + (lastStart.isEmpty ? "" : "\nLast start, in seconds from the click:\n" + lastStart.joined(separator: "\n"))
     }
 
     var body: String {
@@ -57,7 +61,9 @@ struct ProblemReport {
 struct ProblemReportView: View {
     static let window = "report"
 
-    var report = ProblemReport.current
+    /// Nil for this copy's own. Previews give another.
+    var report: ProblemReport?
+    @State private var current = ProblemReport.current
     /// Tests give one of their own.
     var pasteboard = NSPasteboard.general
     @Environment(\.openURL) private var openURL
@@ -65,6 +71,7 @@ struct ProblemReportView: View {
     @State private var copied: String?
 
     var body: some View {
+        let report = report ?? current
         VStack(alignment: .leading, spacing: 16) {
             Text("Write to the developer. Say what happened and what you were doing just before, but leave out names and anything else from a session.")
                 .fixedSize(horizontal: false, vertical: true)
@@ -79,6 +86,8 @@ struct ProblemReportView: View {
         }
         .padding(24)
         .frame(width: 460)
+        // There may have been another start since the window was last open.
+        .onAppear { current = .current }
     }
 
     /// A label over some text, with a button that copies the text.

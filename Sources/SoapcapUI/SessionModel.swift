@@ -255,21 +255,24 @@ final class SessionModel: ObservableObject {
         stage = .record
         lastStopped = nil
         phase = .starting
+        let times = StartTimes()
         announce("Wait to begin")
         let recording = Recording(capture: makeCapture(), mic: settings.micLabel, system: settings.systemLabel, now: now)
         self.recording = recording
         let echoCancellation = settings.echoCancellation, last = ending
         Task {
             await last?.value
+            times.mark("last session over")
             recording.waitsFor = .speechModel
             let locale = await settings.transcriptionLocale()
             guard self.recording === recording else { return }
             do {
-                try await recording.start(locale: locale, echoCancellation: echoCancellation)
+                try await times.during { try await recording.start(locale: locale, echoCancellation: echoCancellation) }
                 guard self.recording === recording else { return }
                 // In this order: nothing is taken in before the screen says so.
                 phase = .recording
                 recording.begin()
+                times.mark("begun")
                 announce("You can begin")
             } catch where self.recording === recording {
                 self.recording = nil

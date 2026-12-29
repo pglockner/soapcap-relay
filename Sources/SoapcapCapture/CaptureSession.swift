@@ -80,7 +80,7 @@ public final class CaptureSession: @unchecked Sendable {
             let transcriber = try await Recognizer.transcriber(locale: locale, live: true)
             made.append(Track(source: source, speaker: label, transcriber: transcriber) { continuation.yield($0) })
         }
-        try await Recognizer.prepare(made.map(\.module), locale: locale)
+        try await StartTimes.time("speech model there") { try await Recognizer.prepare(made.map(\.module), locale: locale) }
         try Task.checkCancellation()
         try await bringUp(microphone: made[0], call: made[1])
     }
@@ -90,7 +90,9 @@ public final class CaptureSession: @unchecked Sendable {
         defer { waitContinuation.finish() }
         let made = [microphone, call]
         for side in made { side.isPaused = true }
-        let starts = made.map { side in Task { try await side.start() } }
+        let starts = zip(made, ["microphone side up", "call side up"] as [StaticString]).map { side, step in
+            Task { try await StartTimes.time(step) { try await side.start() } }
+        }
         let (ups, up) = AsyncThrowingStream.makeStream(of: CaptureWait.self)
         for (start, other) in zip(starts, [CaptureWait.callAudio, .microphone]) {
             Task {

@@ -18,12 +18,14 @@ final class SystemAudioSource: AudioSource {
         // Asked again before it counts as refused: the microphone starts at
         // the same moment, and its voice processing can take over the output
         // the first tone was played on.
-        var isAllowed = await allowed()
-        if !isAllowed, !Task.isCancelled { isAllowed = await allowed() }
+        var isAllowed = await StartTimes.time("call audio allowed", allowed)
+        if !isAllowed, !Task.isCancelled { isAllowed = await StartTimes.time("call audio allowed, second try", allowed) }
         guard isAllowed else { throw CaptureError.callAudioDenied }
         let converter = BufferConverter(to: format)
-        try await tap.start(.everythingElse) { buffer in
-            if let converted = converter.convert(buffer) { onBuffer(converted) }
+        try await StartTimes.time("call audio opened") {
+            try await tap.start(.everythingElse) { buffer in
+                if let converted = converter.convert(buffer) { onBuffer(converted) }
+            }
         }
     }
 

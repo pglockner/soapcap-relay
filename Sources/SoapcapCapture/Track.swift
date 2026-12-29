@@ -38,7 +38,7 @@ final class Track: CaptureSide, @unchecked Sendable {
             guard let self, !self.isPaused else { return }
             continuation.yield(AnalyzerInput(buffer: buffer))
         }
-        try await analyzer.start(inputSequence: input.stream)
+        try await StartTimes.time("recognizer started") { try await analyzer.start(inputSequence: input.stream) }
         let transcriber = transcriber, speaker = speaker, onLive = onLive
         results = Task {
             var segments: [Segment] = []

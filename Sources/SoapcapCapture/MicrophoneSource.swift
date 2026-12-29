@@ -45,7 +45,7 @@ final class MicrophoneSource: AudioSource {
         let converter = BufferConverter(to: format)
         handler = { buffer in if let converted = converter.convert(buffer) { onBuffer(converted) } }
         // Allowed, so a microphone that won't start is missing or broken.
-        guard listen() else { throw CaptureError.noMicrophone }
+        guard await StartTimes.time("microphone opened", { listen() }) else { throw CaptureError.noMicrophone }
         engine.onConfigurationChange = { [changes] in changes.continuation.yield() }
         watcher = Task { [weak self, changes] in
             for await _ in changes.stream { await self?.recover() }
