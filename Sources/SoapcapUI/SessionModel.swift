@@ -12,7 +12,7 @@ import SwiftUI
 @MainActor
 final class SessionModel: ObservableObject {
     enum Phase: Equatable {
-        case idle, recent, recording, paused, working(String), transcript, handoff, error(String), checks([Check])
+        case idle, recent, starting, recording, paused, working(String), transcript, handoff, error(String), checks([Check])
     }
 
     /// The three steps of a session, as the bar across the window shows them.
@@ -27,7 +27,7 @@ final class SessionModel: ObservableObject {
         didSet {
             deidentifyTest.isBlocked = phase == .recording || phase == .paused
             switch phase {
-            case .idle, .recent, .recording, .paused: stage = .record
+            case .idle, .recent, .starting, .recording, .paused: stage = .record
             case .transcript: stage = .transcript
             case .handoff: stage = .handoff
             case .working, .error, .checks: break       // wherever the session had got to
@@ -74,6 +74,8 @@ final class SessionModel: ObservableObject {
     /// Seconds heard, of the session being heard or the one that is open.
     var elapsed: Int { recording?.elapsed ?? session?.details.seconds ?? 0 }
     var liveLines: [LiveLine] { recording?.liveLines ?? [] }
+    /// Whether the screen still tells those in the room that they can begin.
+    var canBegin: Bool { phase == .recording && recording?.isNew == true }
     /// Where Copy and open takes the text.
     @Published var service: AIService { didSet { settings.service = service } }
     /// What Relay last put on the clipboard, while it may still be there.
@@ -158,6 +160,8 @@ final class SessionModel: ObservableObject {
     private let pasteboard: NSPasteboard
     private let makeCapture: () -> Capturing
     private let now: () -> Date
+    /// Has VoiceOver say something.
+    private let announce: (String) -> Void
     private let checkup: Checkup
     private let deidentifying: Deidentifying
     /// The de-identification model on this Mac, and downloading it.
@@ -178,10 +182,12 @@ final class SessionModel: ObservableObject {
          makeCapture: @escaping () -> Capturing = { CaptureSession() }, now: @escaping () -> Date = Date.init,
          settings: SessionSettings = SessionSettings(),
          deidentifying: Deidentifying? = nil, setup: ModelSetup? = nil, launcher: Launcher = Launcher(),
-         fixer: Fixer = Fixer(), files: SealedFiles? = nil, lookEvery: TimeInterval = 60, checks: (() async -> [Check])? = nil) {
+         fixer: Fixer = Fixer(), files: SealedFiles? = nil, lookEvery: TimeInterval = 60, announce: @escaping (String) -> Void = SessionModel.voiceOver,
+         checks: (() async -> [Check])? = nil) {
         self.pasteboard = pasteboard
         self.makeCapture = makeCapture
         self.now = now
+        self.announce = announce
         self.settings = settings
         self.deidentifying = deidentifying ?? ModelDeidentifying()
         self.setup = setup ?? .shared
@@ -241,28 +247,48 @@ final class SessionModel: ObservableObject {
         }
     }
 
-    /// Leaves the transcript that is open, if one is, and listens.
+    /// Leaves the transcript that is open, if one is, and listens as soon as
+    /// both sides are up. Until then the screen says to wait.
     func start() {
         guard canStart else { return }
         leave()
         stage = .record
         lastStopped = nil
-        phase = .working("Starting…")
+        phase = .starting
+        announce("Wait to begin")
         let recording = Recording(capture: makeCapture(), mic: settings.micLabel, system: settings.systemLabel, now: now)
         self.recording = recording
         let echoCancellation = settings.echoCancellation, last = ending
         Task {
             await last?.value
+            recording.waitsFor = .speechModel
             let locale = await settings.transcriptionLocale()
             guard self.recording === recording else { return }
             do {
                 try await recording.start(locale: locale, echoCancellation: echoCancellation)
-                if self.recording === recording { phase = .recording }
+                guard self.recording === recording else { return }
+                // In this order: nothing is taken in before the screen says so.
+                phase = .recording
+                recording.begin()
+                announce("You can begin")
             } catch where self.recording === recording {
                 self.recording = nil
                 phase = .error(error.localizedDescription)
             } catch {}
         }
+    }
+
+    /// Gives up a session that hasn't begun. The screen is back at once,
+    /// whatever macOS is still busy with.
+    func cancelStart() {
+        guard phase == .starting else { return }
+        newSession()
+    }
+
+    nonisolated static func voiceOver(_ words: String) {
+        var words = AttributedString(words)
+        words.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(words).post()
     }
 
     func tick() { recording?.tick() }
@@ -395,7 +421,7 @@ final class SessionModel: ObservableObject {
     /// transcribed or something is in progress, since they take the screen.
     var canCheck: Bool {
         switch phase {
-        case .recording, .paused, .working: false
+        case .starting, .recording, .paused, .working: false
         default: true
         }
     }
@@ -547,7 +573,11 @@ final class SessionModel: ObservableObject {
     private func giveUpRecording() {
         guard let recording else { return }
         self.recording = nil
+        let hadBegun = recording.waitsFor == nil
         let last = ending, heard = recording.stop()
+        // One that hasn't listened isn't waited for, and never will listen:
+        // macOS may stay busy with it, and the next start would hang too.
+        guard hadBegun else { return }
         ending = Task {
             await last?.value
             _ = await heard.value

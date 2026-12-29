@@ -24,6 +24,7 @@ do { try await session.start(echoCancellation: echoCancellation) } catch {
     say("could not start: \(error.localizedDescription)")
     exit(1)
 }
+session.begin()
 let printer = Task { for await line in session.live { say("  \(line.isFinal ? "=" : "~") \(line.speaker): \(line.text)") } }
 say("started in \(starting.duration(to: .now)); recording for \(Int(seconds))s…")
 if pauses {

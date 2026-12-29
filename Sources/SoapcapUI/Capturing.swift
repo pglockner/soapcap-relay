@@ -6,10 +6,20 @@ import SoapcapCore
 /// a scripted stand-in in tests and previews.
 protocol Capturing: AnyObject {
     var live: AsyncStream<LiveLine> { get }
+    /// Brings both sides up. Nothing is taken in until `begin()`.
     func start(micLabel: String, systemLabel: String, locale: Locale, echoCancellation: Bool) async throws
+    /// What a start is waiting for, as that changes.
+    var waits: AsyncStream<CaptureWait> { get }
+    func begin()
     func pause()
     func resume()
     func stop() async -> [Segment]
+}
+
+/// A stand-in has nothing to wait for, and nothing it hears before its time.
+extension Capturing {
+    var waits: AsyncStream<CaptureWait> { AsyncStream { $0.finish() } }
+    func begin() {}
 }
 
 extension CaptureSession: Capturing {}

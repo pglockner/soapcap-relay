@@ -13,6 +13,8 @@ import SoapcapCore
     /// Seconds heard; stands still while paused.
     @Published private(set) var elapsed = 0
     @Published private(set) var liveLines: [LiveLine] = []
+    /// What it waits for before it can listen. Nil once it does.
+    @Published var waitsFor: CaptureWait? = .lastSession
     private(set) var pauses: [SessionPause] = []
     private(set) var began: Date
     private(set) var stopped: Date
@@ -33,13 +35,29 @@ import SoapcapCore
         stopped = began
     }
 
+    /// Brings both sides up. Nothing is heard until `begin()`.
     func start(locale: Locale, echoCancellation: Bool) async throws {
         let starting = Task { try await capture.start(micLabel: mic, systemLabel: system, locale: locale, echoCancellation: echoCancellation) }
         self.starting = starting
+        let watching = Task { [weak self, waits = capture.waits] in
+            for await wait in waits where !Task.isCancelled { self?.waitsFor = wait }
+        }
+        defer { watching.cancel() }
         try await starting.value
+    }
+
+    /// Whether the session has only just begun, and those in the room are
+    /// still to be told so. Not after a pause: they know by then.
+    var isNew: Bool { waitsFor == nil && elapsed < Self.newFor && pauses.isEmpty }
+    nonisolated static let newFor = 5
+
+    /// Listens, and runs the clock, from here on.
+    func begin() {
         guard stopping == nil else { return }
+        waitsFor = nil
         began = now()
         run()
+        capture.begin()
         Task { [weak self, live = capture.live] in for await line in live { self?.heard(line) } }
     }
 
@@ -76,10 +94,10 @@ import SoapcapCore
     }
 
     /// Ends it, at once for the clock, and gives what was heard once all of
-    /// it is transcribed. A capture that is still starting is waited for:
-    /// until it has ended too, no other may begin.
+    /// it is transcribed. One that is still starting is told to give up.
     @discardableResult func stop() -> Task<[Segment], Never> {
         if let stopping { return stopping }
+        if waitsFor != nil { starting?.cancel() }
         endPause()
         rest()
         elapsed = stopwatch.halt(at: now())

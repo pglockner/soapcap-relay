@@ -15,7 +15,12 @@ final class SystemAudioSource: AudioSource {
     }
 
     func start(format: AVAudioFormat, onBuffer: @escaping (AVAudioPCMBuffer) -> Void) async throws {
-        guard await allowed() else { throw CaptureError.callAudioDenied }
+        // Asked again before it counts as refused: the microphone starts at
+        // the same moment, and its voice processing can take over the output
+        // the first tone was played on.
+        var isAllowed = await allowed()
+        if !isAllowed, !Task.isCancelled { isAllowed = await allowed() }
+        guard isAllowed else { throw CaptureError.callAudioDenied }
         let converter = BufferConverter(to: format)
         try await tap.start(.everythingElse) { buffer in
             if let converted = converter.convert(buffer) { onBuffer(converted) }

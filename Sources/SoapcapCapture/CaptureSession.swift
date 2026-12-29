@@ -16,14 +16,26 @@ public struct LiveLine: Equatable, Sendable {
     }
 }
 
+/// What a start is still waiting for, for the screen to say.
+public enum CaptureWait: Equatable, Sendable {
+    case lastSession, speechModel, microphone, callAudio, microphoneAndCallAudio
+}
+
 /// One side of a session, heard and transcribed: a `Track`, or a stand-in in
 /// tests.
 protocol CaptureSide: AnyObject, Sendable {
     var isPaused: Bool { get set }
+    /// Returns once it is up. What it hears is dropped while it is paused.
+    func start() async throws
     /// Stops listening. What was heard is still to be transcribed.
     func endInput() async
     /// Every segment, once the recognizer is through what was heard.
     func finish() async -> [Segment]
+}
+
+extension CaptureSide {
+    /// A stand-in may be up from the first.
+    func start() async throws {}
 }
 
 /// Captures the microphone and the Mac's audio output together and
@@ -32,36 +44,86 @@ public final class CaptureSession: @unchecked Sendable {
     /// Lines as they are heard, from both sides, until `stop()`.
     public let live: AsyncStream<LiveLine>
     private let liveContinuation: AsyncStream<LiveLine>.Continuation
+    /// What the start is waiting for, as that changes, until it is over.
+    public let waits: AsyncStream<CaptureWait>
+    private let waitContinuation: AsyncStream<CaptureWait>.Continuation
     private var sides: [any CaptureSide]
+    /// Makes the microphone and the call's audio, given whether to cancel echo.
+    private let sources: (Bool) -> (microphone: AudioSource, call: AudioSource)
 
     public convenience init() { self.init(sides: []) }
 
-    init(sides: [any CaptureSide]) {
+    /// Tests give sides that are already up, or sources of their own.
+    init(sides: [any CaptureSide] = [], sources: @escaping (Bool) -> (microphone: AudioSource, call: AudioSource) = {
+        (MicrophoneSource(engine: SystemInputEngine(cancelsEcho: $0)), SystemAudioSource())
+    }) {
         self.sides = sides
+        self.sources = sources
         (live, liveContinuation) = AsyncStream.makeStream(of: LiveLine.self)
+        (waits, waitContinuation) = AsyncStream.makeStream(of: CaptureWait.self)
     }
 
+    /// Brings both sides up. Nothing is taken in until `begin()`: whichever
+    /// side is up first would otherwise be heard before the screen says so.
+    /// Canceled, it gives up at once, whatever macOS is still busy with.
+    ///
     /// With `echoCancellation`, the microphone is heard through Apple's voice
     /// processing, which takes out what the Mac's speakers play.
     public func start(micLabel: String = "Therapist", systemLabel: String = "Client",
                       locale: Locale = Locale(identifier: Locale.current.identifier),
                       echoCancellation: Bool = true) async throws {
         let continuation = liveContinuation
+        waitContinuation.yield(.speechModel)
         var made: [Track] = []
-        let microphone = MicrophoneSource(engine: SystemInputEngine(cancelsEcho: echoCancellation))
-        for (source, label) in [(microphone as AudioSource, micLabel), (SystemAudioSource(), systemLabel)] {
+        let sources = sources(echoCancellation)
+        for (source, label) in [(sources.microphone, micLabel), (sources.call, systemLabel)] {
             let transcriber = try await Recognizer.transcriber(locale: locale, live: true)
             made.append(Track(source: source, speaker: label, transcriber: transcriber) { continuation.yield($0) })
         }
         try await Recognizer.prepare(made.map(\.module), locale: locale)
+        try Task.checkCancellation()
+        try await bringUp(microphone: made[0], call: made[1])
+    }
+
+    /// Starts both sides at once, since either can take macOS seconds.
+    func bringUp(microphone: any CaptureSide, call: any CaptureSide) async throws {
+        defer { waitContinuation.finish() }
+        let made = [microphone, call]
+        for side in made { side.isPaused = true }
+        let starts = made.map { side in Task { try await side.start() } }
+        let (ups, up) = AsyncThrowingStream.makeStream(of: CaptureWait.self)
+        for (start, other) in zip(starts, [CaptureWait.callAudio, .microphone]) {
+            Task {
+                do { try await start.value; up.yield(other) } catch { up.finish(throwing: error) }
+            }
+        }
+        waitContinuation.yield(.microphoneAndCallAudio)
         do {
-            for track in made { try await track.start() }
+            var count = 0
+            // Ends by itself when this is canceled.
+            for try await other in ups {
+                count += 1
+                if count == made.count { break }
+                waitContinuation.yield(other)
+            }
+            try Task.checkCancellation()
         } catch {
-            _ = await Self.finish(made)
+            // Neither is waited for: each is closed as soon as it has come
+            // up, or has failed to.
+            for (side, start) in zip(made, starts) {
+                start.cancel()
+                Task {
+                    _ = await start.result
+                    _ = await side.finish()
+                }
+            }
             throw error
         }
         sides = made
     }
+
+    /// Takes both sides in from here on.
+    public func begin() { for side in sides { side.isPaused = false } }
 
     public func pause() { for side in sides { side.isPaused = true } }
     public func resume() { for side in sides { side.isPaused = false } }
