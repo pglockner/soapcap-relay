@@ -8,17 +8,10 @@ import XCTest
 /// Both sides by one clock: what is missing from one, or stamped wrongly,
 /// puts none of its lines in another place.
 final class SessionTimeTests: XCTestCase {
-    /// The Mac's clock, set by the test. It doesn't begin at zero.
-    private final class Clock: Sendable {
-        private let time = OSAllocatedUnfairLock(initialState: 1000.0)
-        var now: Double { get { time.withLock { $0 } } set { time.withLock { $0 = newValue } } }
-        var session: SessionTime { SessionTime { self.now } }
-    }
-
     // MARK: the arithmetic
 
     func testSoundFromBeforeTheSessionOrFromAPauseIsLeftOutHoweverLateItComes() throws {
-        let clock = Clock(), session = clock.session
+        let clock = TestClock(), session = clock.session
         XCTAssertNil(session.place(heard: 1000, length: 0.1))
         session.run()
         XCTAssertNil(session.place(heard: 999.99, length: 0.1), "it was heard before the session began")
@@ -34,14 +27,30 @@ final class SessionTimeTests: XCTestCase {
     }
 
     func testAStampThatIsMissingOrCannotBeRightGivesWayToTheTimeOfArrival() throws {
-        let clock = Clock(), session = clock.session
+        let clock = TestClock(), session = clock.session
+        var stamps = Stamps()
         session.run()
         clock.now = 1020
-        for heard in [nil, 0, 900, 5000] as [Double?] {
-            let place = try XCTUnwrap(session.place(heard: heard, length: 0.1), "a stamp of \(heard ?? -1) loses the sound")
-            XCTAssertEqual(place.start, 19.9, accuracy: 0.001)
-            XCTAssertFalse(place.isSure)
+        XCTAssertEqual(stamps.trusted(1019.9, arriving: clock.now), 1019.9)
+        for heard in [nil, 0, 900, 5000] as [Double?] { XCTAssertNil(stamps.trusted(heard, arriving: clock.now)) }
+        let place = try XCTUnwrap(session.place(heard: nil, length: 0.1))
+        XCTAssertEqual(place.start, 19.9, accuracy: 0.001)
+        XCTAssertFalse(place.isSure)
+    }
+
+    /// Sound held up by a busy Mac keeps its stamp. A source that is always
+    /// as late stamps wrongly: by its stamps its first seconds would be lost.
+    func testStampsThatAreAlwaysLateAreNotGoneByAndThoseHeldUpAre() {
+        var steady = Stamps(), heldUp = Stamps()
+        for i in 0..<100 {
+            let now = 1000 + Double(i) / 10
+            XCTAssertNil(steady.trusted(now - 5, arriving: now))
+            XCTAssertEqual(heldUp.trusted(now - 0.1, arriving: now), now - 0.1)
         }
+        for late in [2.0, 6] { XCTAssertEqual(heldUp.trusted(1010, arriving: 1010 + late), 1010) }
+        // Another device, and that one stamps wrongly.
+        for i in 0..<200 { _ = heldUp.trusted(1011 + Double(i) / 10, arriving: 1016 + Double(i) / 10) }
+        XCTAssertNil(heldUp.trusted(1031, arriving: 1036))
     }
 
     func testTimeStandsStillForAStampThatJumpsBackAndIsRightAgainAfterIt() {
@@ -78,6 +87,13 @@ final class SessionTimeTests: XCTestCase {
         XCTAssertEqual(times.place(11).time, 17, accuracy: 0.001)
     }
 
+    /// The clock is often put right by a little next to a gap.
+    func testASmallAdjustmentBesideAGapDoesNotHideIt() {
+        var times = SoundTimes()
+        for (length, start) in [(5.0, 0.0), (0.1, 11), (5, 11.2), (0.1, 16.3), (5, 30)] { times.add(length: length, start: start, isSure: true) }
+        XCTAssertEqual([4.4, 4.8, 5.3, 5.7, 9.4, 9.8, 10.4, 10.8].map { times.place($0).isSure }, [true, false, false, true, true, false, false, true])
+    }
+
     /// So the echo filter leaves alone what can't be placed.
     func testAWordTheClockIsNotSureOfHasNoTime() throws {
         var text = AttributedString()
@@ -89,6 +105,12 @@ final class SessionTimeTests: XCTestCase {
         let segment = try XCTUnwrap(Segmenter.segments(in: text, speaker: "Client", place: { ($0 + 10, $0 != 1) }).first)
         XCTAssertEqual(segment.words, [.init("Never", start: 10), .init("mind", start: nil), .init("that.", start: 12)])
         XCTAssertEqual(segment.start, 10)
+
+        // Several words timed as one, the last of them past a gap.
+        text = AttributedString("Never mind that.")
+        text.audioTimeRange = CMTimeRange(start: .zero, duration: CMTime(seconds: 2, preferredTimescale: 1000))
+        let crossing = try XCTUnwrap(Segmenter.segments(in: text, speaker: "Client", place: { ($0 < 1 ? $0 : $0 + 6, $0 < 1) }).first)
+        XCTAssertEqual(crossing.words.map(\.start), [nil, nil, nil])
     }
 
     func testAConvertedBufferKeepsItsStamp() throws {
@@ -102,29 +124,6 @@ final class SessionTimeTests: XCTestCase {
 
     // MARK: with the recognizer
 
-    /// A side the test feeds with what it wants heard.
-    private final class FedSource: AudioSource, @unchecked Sendable {
-        var onProblem: ((String) -> Void)?
-        private var hear: ((AVAudioPCMBuffer) -> Void)?
-        func start(format: AVAudioFormat, onBuffer: @escaping (AVAudioPCMBuffer) -> Void) async throws {
-            let converter = BufferConverter(to: format)
-            hear = { converter.convert($0).map(onBuffer) }
-        }
-        func stop() async { hear = nil }
-
-        func feed(_ samples: ArraySlice<Float>, rate: Double, as format: AVAudioFormat, heard: Double?) {
-            // Every second or third sample again, for a device at a higher rate.
-            let times = Int(format.sampleRate / rate), frames = samples.count * times
-            guard let buffer = HeardBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)) else { return }
-            buffer.frameLength = AVAudioFrameCount(frames)
-            for channel in 0..<Int(format.channelCount) {
-                for i in 0..<frames { buffer.floatChannelData![channel][i] = samples[samples.startIndex + i / times] }
-            }
-            buffer.heard = heard
-            hear?(buffer)
-        }
-    }
-
     private static let rate = 16000.0
     private static let lines: [(speaker: String, at: Double, words: String, key: String)] = [
         ("Therapist", 1, "How did you sleep?", "sleep"), ("Client", 4, "Much better, thank you.", "better"),
@@ -135,20 +134,9 @@ final class SessionTimeTests: XCTestCase {
     /// Each side's sound for the whole session, spoken into files.
     private func sound() throws -> [String: [Float]] {
         var sides = ["Therapist": [Float](repeating: 0, count: Int(26 * Self.rate)), "Client": [Float](repeating: 0, count: Int(26 * Self.rate))]
-        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: Self.rate, channels: 1))
         for line in Self.lines {
-            let url = FileManager.default.temporaryDirectory.appending(path: "relay-line-\(UUID().uuidString).aiff")
-            defer { try? FileManager.default.removeItem(at: url) }
-            let say = Process()
-            say.executableURL = URL(fileURLWithPath: "/usr/bin/say")
-            say.arguments = ["-o", url.path, line.words]
-            try say.run()
-            say.waitUntilExit()
-            let file = try AVAudioFile(forReading: url)
-            let whole = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)))
-            try file.read(into: whole)
-            let spoken = try XCTUnwrap(BufferConverter(to: format).convert(whole))
-            for i in 0..<Int(spoken.frameLength) { sides[line.speaker]![Int(line.at * Self.rate) + i] = spoken.floatChannelData![0][i] }
+            let spoken = try FedSource.say(line.words, rate: Self.rate)
+            for (i, sample) in spoken.enumerated() { sides[line.speaker]![Int(line.at * Self.rate) + i] = sample }
         }
         return sides
     }
@@ -165,9 +153,10 @@ final class SessionTimeTests: XCTestCase {
             ("the microphone gone for 6 s", "Therapist", 7..<13, false), ("the call gone for 6 s", "Client", 7..<13, false),
             ("a pause", "", 7..<13, true), ("another microphone", "Therapist", 7..<13, false),
             ("no stamps, and the call gone", "Client", 7..<13, false), ("a stamp that jumps back", "Client", 7..<13, false),
+            ("stamps 5 s behind", "Therapist", 0..<0, false),
         ]
         for (name, side, missing, isPause) in cases {
-            let clock = Clock(), microphone = FedSource(), call = FedSource()
+            let clock = TestClock(), microphone = FedSource(), call = FedSource()
             let session = CaptureSession(time: clock.session) { _ in (microphone, call) }
             try await session.start(locale: Locale(identifier: "en-US"))
             let began = clock.now
@@ -180,7 +169,8 @@ final class SessionTimeTests: XCTestCase {
                 clock.now = began + at + 0.1
                 for (source, speaker) in [(microphone, "Therapist"), (call, "Client")] where !isMissing || speaker != side {
                     let changed = name == "another microphone" && speaker == side && at >= missing.upperBound
-                    let heard: Double? = name.hasPrefix("no stamps") ? nil : name.hasPrefix("a stamp") && tick == 60 ? began + 2 : began + at
+                    let heard: Double? = name.hasPrefix("no stamps") ? nil : name.hasPrefix("a stamp") && tick == 60 ? began + 2
+                        : name.hasPrefix("stamps") && speaker == side ? began + at - 5 : began + at
                     source.feed(sound[speaker]![from..<from + Int(Self.rate / 10)], rate: Self.rate, as: changed ? other : mono, heard: heard)
                 }
             }

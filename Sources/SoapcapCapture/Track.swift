@@ -13,6 +13,7 @@ final class Track: CaptureSide, @unchecked Sendable {
     let patience: Patience
     private let input = AsyncStream.makeStream(of: AnalyzerInput.self)
     private let lock = NSLock()
+    private var stamps = Stamps()
     private var times = SoundTimes()
     private var hasSound = false
     private var segments: [Segment] = []
@@ -79,8 +80,10 @@ final class Track: CaptureSide, @unchecked Sendable {
 
     /// Notes where in the session `buffer` belongs, if it is to be heard at all.
     private func takesIn(_ buffer: AVAudioPCMBuffer) -> Bool {
+        // Also while paused, to know its stamps by the time it goes on.
+        let heard = lock.withLock { stamps.trusted((buffer as? HeardBuffer)?.heard, arriving: time.now()) }
         let length = Double(buffer.frameLength) / buffer.format.sampleRate
-        guard length > 0, !isPaused, let (start, isSure) = time.place(heard: (buffer as? HeardBuffer)?.heard, length: length) else { return false }
+        guard length > 0, !isPaused, let (start, isSure) = time.place(heard: heard, length: length) else { return false }
         lock.withLock {
             times.add(length: length, start: start, isSure: isSure)
             hasSound = true

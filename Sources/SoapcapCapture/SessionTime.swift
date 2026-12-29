@@ -17,7 +17,7 @@ extension AudioTimeStamp {
 /// The one clock both sides of a session are timed by: seconds since it began
 /// to listen, pauses left out.
 final class SessionTime: Sendable {
-    private let now: @Sendable () -> Double
+    let now: @Sendable () -> Double
     private let state = OSAllocatedUnfairLock(initialState: (before: 0.0, since: Double?.none))
 
     /// `now` is the Mac's clock, by which macOS stamps sound.
@@ -28,17 +28,32 @@ final class SessionTime: Sendable {
 
     /// Where in the session sound of that `length` belongs that arrives now.
     /// Nil if it was heard before the session began or while it was paused,
-    /// however late it comes. Without a stamp, or with one that can't be
-    /// right, it goes by when it arrives, which isn't sure.
+    /// however late it comes. Without a stamp to be trusted it goes by when it
+    /// arrives, which isn't sure.
     func place(heard: Double?, length: Double) -> (start: Double, isSure: Bool)? {
         state.withLock {
             guard let since = $0.since else { return nil }
-            let now = now()
-            if let heard, (now - 10...now + 1).contains(heard) {
-                return heard < since ? nil : ($0.before + heard - since, true)
-            }
-            return ($0.before + max(now - length - since, 0), false)
+            if let heard { return heard < since ? nil : ($0.before + heard - since, true) }
+            return ($0.before + max(now() - length - since, 0), false)
         }
+    }
+}
+
+/// Whether one source's stamps can be right. Sound can come late when the Mac
+/// is busy, and its stamp is right all the same. But a source that has only
+/// ever been late isn't held up: it stamps wrongly, and by its stamps the first
+/// seconds of a session, and those after each pause, would count as before it.
+struct Stamps {
+    /// Seconds within which sound normally comes, and for how long it can be held up.
+    private static let normal = 1.0, heldUp = 10.0
+    private var lastOnTime: Double?
+
+    /// `heard`, if it can be right for sound that comes `now`.
+    mutating func trusted(_ heard: Double?, arriving now: Double) -> Double? {
+        guard let heard, (now - Self.heldUp...now + Self.normal).contains(heard) else { return nil }
+        if heard > now - Self.normal { lastOnTime = now }
+        guard let lastOnTime, now - lastOnTime < Self.heldUp else { return nil }
+        return heard
     }
 }
 
@@ -86,7 +101,20 @@ struct SoundTimes {
         guard let i = stretches.lastIndex(where: { $0.given <= time }) ?? stretches.indices.first else { return (time, false) }
         let stretch = stretches[i], next = i + 1 < stretches.count ? stretches[i + 1] : nil
         let place = min(stretch.start + max(time - stretch.given, 0), next?.start ?? .infinity)
-        let isNearGap = stretch.isAfterGap && time - stretch.given < Self.nearGap || next.map { $0.isAfterGap && $0.given - time < Self.nearGap } ?? false
-        return (place, stretch.isSure && !isNearGap)
+        return (place, stretch.isSure && !isNearGap(time, from: i))
+    }
+
+    /// Whether sound is missing just before or after `time`, which is in
+    /// stretch `i`. There can be other stretches between it and the gap.
+    private func isNearGap(_ time: Double, from i: Int) -> Bool {
+        for stretch in stretches[...i].reversed() {
+            if time - stretch.given >= Self.nearGap { break }
+            if stretch.isAfterGap { return true }
+        }
+        for stretch in stretches[(i + 1)...] {
+            if stretch.given - time >= Self.nearGap { break }
+            if stretch.isAfterGap { return true }
+        }
+        return false
     }
 }

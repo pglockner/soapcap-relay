@@ -50,7 +50,8 @@ extension AttributedString {
             let start = place(time.start.seconds), end = place(time.end.seconds)
             out[run.range].audioTimeRange = CMTimeRange(start: CMTime(seconds: start.time, preferredTimescale: 48_000),
                                                         end: CMTime(seconds: max(end.time, start.time), preferredTimescale: 48_000))
-            if !start.isSure { out[run.range][Unsure.self] = true }
+            // Of several words timed as one, only the last may be past a gap.
+            if !start.isSure || !end.isSure { out[run.range][Unsure.self] = true }
         }
         return out
     }
