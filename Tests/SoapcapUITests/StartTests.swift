@@ -143,12 +143,19 @@ import XCTest
     }
 
     /// The model takes a lot of memory, just when macOS has much to do.
-    func testTheModelIsNotTriedWhileItSaysToWait() async {
-        let m = model { HeldCapture() }
+    func testTheModelIsNotTriedWhileItSaysToWaitOrFinishes() async {
+        let m = model { FakeCapture(hello) }
         m.start()
         XCTAssertEqual(m.phase, .starting)
         XCTAssertFalse(m.deidentifyTest.canStart)
         m.cancelStart()
+        XCTAssertTrue(m.deidentifyTest.canStart)
+        m.start()
+        await waitFor("the start") { m.phase == .recording }
+        m.stop()
+        XCTAssertEqual(m.phase, .working("Finishing transcription…"))
+        XCTAssertFalse(m.deidentifyTest.canStart)
+        await waitFor("the transcript") { m.phase == .transcript }
         XCTAssertTrue(m.deidentifyTest.canStart)
     }
 
@@ -181,6 +188,8 @@ import XCTest
         XCTAssertEqual(m.silentSide?.isClient, true)
         m = await stopped([therapist, Segment(speaker: "Client", start: 2, id: 1, text: "Rough.")], ["Therapist"])
         XCTAssertTrue(m.notice.contains("couldn’t finish transcribing your side (Therapist)"), m.notice)
+        m = await stopped([therapist], ["Therapist", "Client"])
+        XCTAssertTrue(m.notice.contains("your side (Therapist) and the other party’s side (Client):"), m.notice)
         m = await stopped([], ["Therapist", "Client"])
         guard case .error(let why) = m.phase else { return XCTFail("\(m.phase)") }
         XCTAssertTrue(why.contains("speech recognition stopped answering"), why)

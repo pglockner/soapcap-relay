@@ -13,6 +13,9 @@ import SwiftUI
 final class SessionModel: ObservableObject {
     enum Phase: Equatable {
         case idle, recent, starting, recording, paused, working(String), transcript, handoff, error(String), checks([Check])
+
+        /// After Stop, until all that was heard is transcribed.
+        static let finishing = working("Finishing transcription…")
     }
 
     /// The three steps of a session, as the bar across the window shows them.
@@ -25,7 +28,7 @@ final class SessionModel: ObservableObject {
 
     @Published var phase: Phase = .idle {
         didSet {
-            deidentifyTest.isBlocked = [.starting, .recording, .paused].contains(phase)
+            deidentifyTest.isBlocked = [.starting, .recording, .paused, .finishing].contains(phase)
             switch phase {
             case .idle, .recent, .starting, .recording, .paused: stage = .record
             case .transcript: stage = .transcript
@@ -311,7 +314,7 @@ final class SessionModel: ObservableObject {
 
     func stop() {
         guard phase == .recording || phase == .paused, let recording else { return }
-        phase = .working("Finishing transcription…")
+        phase = .finishing
         let heard = recording.stop()
         Task {
             let segments = await heard.value
@@ -350,7 +353,7 @@ final class SessionModel: ObservableObject {
         if !unfinished.isEmpty {
             // Instead of the silent side's notice: it isn't the microphone's or the call's fault.
             let sides = unfinished.map { $0 == mic ? "your side (\(mic))" : "the other party’s side (\(system))" }
-            details.oneSidedNotice = "Relay couldn’t finish transcribing \(sides.joined(separator: " or ")): macOS’s speech recognition stopped answering. "
+            details.oneSidedNotice = "Relay couldn’t finish transcribing \(sides.joined(separator: " and ")): macOS’s speech recognition stopped answering. "
                 + "Some of what was said there may be missing."
         }
         let session = KeptSession(details: details, heard: heard)

@@ -98,6 +98,8 @@ import SoapcapCore
     @discardableResult func stop() -> Task<[Segment], Never> {
         if let stopping { return stopping }
         if waitsFor != nil { starting?.cancel() }
+        // At once, not when the task below gets its turn.
+        if timer != nil { capture.pause() }
         endPause()
         rest()
         elapsed = stopwatch.halt(at: now())

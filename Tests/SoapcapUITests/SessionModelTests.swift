@@ -1,6 +1,7 @@
 import SoapcapCapture
 import SoapcapCore
 import SoapcapDeidentify
+import os
 import XCTest
 @testable import SoapcapUI
 
@@ -87,10 +88,11 @@ final class SessionModelTests: XCTestCase {
         let capture = FakeCapture(hello)
         let m = await recording(capture)
         m.stop()
+        XCTAssertEqual(capture.calls, ["start", "pause"], "it still hears after the click")
         await deidentifying(m)
         XCTAssertEqual(m.transcript, "Therapist: hi [FIRST_NAME_1]\nClient: hello")
         XCTAssertEqual(m.notice, "")
-        XCTAssertEqual(capture.calls, ["start", "stop"])
+        XCTAssertEqual(capture.calls, ["start", "pause", "stop"])
         XCTAssertEqual(deidentifier.transcripts, 1)
     }
 
@@ -199,18 +201,21 @@ final class SessionModelTests: XCTestCase {
     /// The checks and an earlier recording take their time: Start mustn't be
     /// lost, nor the microphone left on by a start that was given up.
     func testARecordingGivenUpWhileItStartsIsEndedOnceItHas() async {
+        /// It starts and stops off the main thread, hence the locks.
         final class SlowCapture: Capturing {
             let live = AsyncStream<LiveLine> { $0.finish() }
-            var mayStart = false
-            var calls: [String] = []
+            private let may = OSAllocatedUnfairLock(initialState: false), notes = OSAllocatedUnfairLock(initialState: [String]())
+            var mayStart: Bool { get { may.withLock { $0 } } set { may.withLock { $0 = newValue } } }
+            var calls: [String] { notes.withLock { $0 } }
+            private func note(_ call: String) { notes.withLock { $0.append(call) } }
             func start(micLabel: String, systemLabel: String, locale: Locale, echoCancellation: Bool) async throws {
-                calls.append("start")
+                note("start")
                 while !mayStart { try? await Task.sleep(nanoseconds: 5_000_000) }
-                calls.append("started")
+                note("started")
             }
             func pause() {}
             func resume() {}
-            func stop() async -> [Segment] { calls.append("stop"); return [] }
+            func stop() async -> [Segment] { note("stop"); return [] }
         }
         let capture = SlowCapture()
         let m = SessionModel(pasteboard: scratch, makeCapture: { capture }, settings: settings, deidentifying: deidentifier, checks: { [] })

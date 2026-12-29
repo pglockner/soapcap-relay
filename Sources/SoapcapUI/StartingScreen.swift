@@ -46,12 +46,14 @@ struct StartingScreen: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            // Escape cancels from the first moment. The button can't be seen
-            // or clicked then: a second click on Start mustn't hit it.
-            Button("Cancel") { m.cancelStart() }.keyboardShortcut(.cancelAction)
-                .opacity(wait == .short ? 0 : 1)
-                .allowsHitTesting(wait != .short)
-                .accessibilityHidden(wait == .short)
+            // Escape cancels from the first moment. The button can't be seen,
+            // clicked or tabbed to then: a second click on Start mustn't hit it.
+            let cancel = Button("Cancel") { m.cancelStart() }.keyboardShortcut(.cancelAction)
+            if wait == .short {
+                cancel.opacity(0).allowsHitTesting(false).focusable(false).accessibilityHidden(true)
+            } else {
+                cancel
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
     }

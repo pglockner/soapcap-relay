@@ -67,15 +67,15 @@ final class Track: CaptureSide, @unchecked Sendable {
 
     private func take(_ text: AttributedString, isFinal: Bool) {
         patience.sign()
-        let new = isFinal ? cut(text) : []
+        let new = isFinal ? cut(text, after: lock.withLock { segments.count }) : []
         lock.withLock {
             segments += new
             guess = isFinal ? nil : text
         }
     }
 
-    private func cut(_ text: AttributedString) -> [Segment] {
-        Segmenter.segments(in: text, speaker: speaker, firstID: lock.withLock { segments.count } + 1, place: place)
+    private func cut(_ text: AttributedString, after count: Int) -> [Segment] {
+        Segmenter.segments(in: text, speaker: speaker, firstID: count + 1, place: place)
     }
 
     /// Notes where in the session `buffer` belongs, if it is to be heard at all.
@@ -134,8 +134,9 @@ final class Track: CaptureSide, @unchecked Sendable {
             Task { await analyzer.cancelAndFinishNow() }
             lock.withLock { gaveUp = true }
         }
-        // Left over only if it didn't get to the end.
-        let rest = lock.withLock { guess }.map(cut) ?? []
-        return lock.withLock { segments } + rest
+        // A guess is left over only if it didn't get to the end. Read together:
+        // in between, it could become final and be there twice.
+        let (done, rest) = lock.withLock { (segments, guess) }
+        return done + (rest.map { cut($0, after: done.count) } ?? [])
     }
 }
