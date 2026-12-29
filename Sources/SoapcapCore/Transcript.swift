@@ -21,20 +21,21 @@ public enum Transcript {
     /// Without headphones there's a one-directional leak: whatever plays
     /// through the speakers (the other party) is audible in the room, so the
     /// microphone hears it too and it is transcribed a second time under the
-    /// mic label. The reverse doesn't happen. A mic-side segment whose wording
-    /// is largely contained in a system-side segment nearby in time, and no
-    /// longer than it, is that echo: an echo is a piece of what was played,
-    /// so a longer mic segment that a short reply repeats a few words of is
-    /// the mic's own speech. Bias is toward NOT dropping when unsure: a
-    /// missed echo is a harmless duplicate line, a wrongly dropped segment is
-    /// lost content.
+    /// mic label. The reverse doesn't happen. An echo is the same words at the
+    /// same moment; the same words a moment later are somebody repeating them,
+    /// as therapists do. So each word of a mic-side segment is looked for on
+    /// the other side by the session's clock, however either side was cut
+    /// into segments. Bias is toward NOT dropping when unsure: a missed echo
+    /// is a harmless duplicate line, a wrongly dropped segment is lost
+    /// content. So a word the clock can't place counts as the mic's own.
     public struct Dedupe: Equatable, Sendable {
-        /// How far apart (s) two segments can be and still be "the same moment".
-        public var window = 3.5
-        /// Word-containment ratio (0-1) required to call it an echo.
+        /// How long (s) after the other side's word its echo can be heard. The
+        /// little before it is for the recognizer's times, which aren't exact.
+        public var lag = -0.1...0.4
+        /// The share of a segment's words (0-1) that must be echoes for it to be one.
         public var threshold = 0.7
-        /// Segments with fewer words are never dropped: any single common
-        /// word ("yeah", "so") trivially "contains" 1/1.
+        /// Segments with fewer different words are never dropped: two people
+        /// often say "yeah" or "so" at once.
         public var minWords = 2
 
         public init() {}
@@ -73,16 +74,19 @@ public enum Transcript {
     public static func removingEchoes(_ segments: [Segment], mic: String, system: String,
                                       _ dedupe: Dedupe = Dedupe()) -> [Segment] {
         guard !mic.isEmpty, !system.isEmpty, mic != system else { return segments }
-        let heard = segments.filter { $0.speaker == system }.map { ($0, words($0.text)) }
+        var heard: [String: [Double]] = [:]
+        for word in segments.filter({ $0.speaker == system }).flatMap(\.words) {
+            if let start = word.start { heard[plain(word.text), default: []].append(start) }
+        }
         return segments.filter { m in
             guard m.speaker == mic else { return true }
-            let said = words(m.text)
-            guard said.count >= dedupe.minWords else { return true }
-            return !heard.contains { s, theirs in
-                m.start - dedupe.window <= s.end && s.start <= m.end + dedupe.window
-                    && said.count <= theirs.count
-                    && containment(said, theirs) >= dedupe.threshold
+            let said = m.words.map { (text: plain($0.text), start: $0.start) }.filter { !$0.text.isEmpty }
+            guard Set(said.map(\.text)).count >= dedupe.minWords else { return true }
+            let echoed = said.filter { word in
+                guard let start = word.start else { return false }
+                return heard[word.text, default: []].contains { dedupe.lag.contains(start - $0) }
             }
+            return Double(echoed.count) < dedupe.threshold * Double(said.count)
         }
     }
 
@@ -95,18 +99,6 @@ public enum Transcript {
             + "Use Check to see whether Relay can hear what the Mac is playing."
     }
 
-    /// The distinct lowercased ASCII words of `text`.
-    static func words(_ text: String) -> Set<String> {
-        Set(text.lowercased().split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.map(String.init))
-    }
-
-    /// Fraction of the words shared by `a` and `b`, normalized by the SHORTER
-    /// of the two, so a short fragment fully contained in a longer segment
-    /// scores 1.0 however much longer the other is. Plain word overlap
-    /// (Jaccard) would penalize that length mismatch and miss the 1-3 word
-    /// trailing fragments an echo is chopped into.
-    static func containment(_ a: Set<String>, _ b: Set<String>) -> Double {
-        let shorter = min(a.count, b.count)
-        return shorter == 0 ? 0 : Double(a.intersection(b).count) / Double(shorter)
-    }
+    /// A word without its capitals and punctuation.
+    private static func plain(_ word: String) -> String { word.lowercased().filter { $0.isLetter || $0.isNumber } }
 }

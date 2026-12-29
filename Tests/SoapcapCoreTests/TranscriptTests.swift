@@ -17,7 +17,8 @@ final class TranscriptTests: XCTestCase {
     ]
 
     func testDropsMicSideEchoOfSystemSideUtterance() {
-        XCTAssertEqual(render(echo), "Client: How was your week going overall")
+        XCTAssertEqual(render([said("Client", 0, "How was your week going overall"), said("Therapist", 1.4, "going overall")]),
+                       "Client: How was your week going overall")
     }
 
     func testKeepsOverlappingTimeButDifferentContent() {
@@ -80,10 +81,6 @@ final class TranscriptTests: XCTestCase {
         XCTAssertEqual(segments, [Segment(speaker: "Speaker", start: 0.5, end: 2, id: 1, text: "A recorded line"),
                                   Segment(text: "bare")])
         XCTAssertEqual(try YapJSON.segments(Data("{}".utf8)), [])
-    }
-
-    func testWordsAreLowercasedASCIIAndDistinct() {
-        XCTAssertEqual(Transcript.words("Yeah, yeah — it's 9am!"), ["yeah", "it", "s", "9am"])
     }
 
     func testOneSidedNoticeOnlyWhenTheOtherPartyIsMissing() {

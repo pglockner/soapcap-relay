@@ -14,7 +14,8 @@ public enum Segmenter {
     public static let maxLength = 40
 
     /// Segments are numbered from `firstID`, in order. `place` gives where in
-    /// the session a time of the recognizer's belongs, and whether that is sure.
+    /// the session a time of the recognizer's belongs, and whether that is
+    /// sure. With it, each segment has its words' times as well.
     public static func segments(in text: AttributedString, speaker: String, firstID: Int = 1,
                                 gap: TimeInterval = gap, maxLength: Int = maxLength,
                                 place: ((Double) -> (time: Double, isSure: Bool))? = nil) -> [Segment] {
@@ -25,13 +26,19 @@ public enum Segmenter {
                 guard !words.isEmpty else { continue }
                 out.append(Segment(speaker: speaker, start: milliseconds(piece.range.start.seconds),
                                    end: milliseconds(piece.range.end.seconds),
-                                   id: firstID + out.count, text: words))
+                                   id: firstID + out.count, text: words, words: place == nil ? [] : piece.words))
             }
         }
         return out
     }
 
     private static func milliseconds(_ t: TimeInterval) -> Double { (t * 1000).rounded() / 1000 }
+}
+
+/// Set on what the clock can't place well.
+private enum Unsure: AttributedStringKey {
+    typealias Value = Bool
+    static let name = "unsure"
 }
 
 extension AttributedString {
@@ -43,8 +50,20 @@ extension AttributedString {
             let start = place(time.start.seconds), end = place(time.end.seconds)
             out[run.range].audioTimeRange = CMTimeRange(start: CMTime(seconds: start.time, preferredTimescale: 48_000),
                                                         end: CMTime(seconds: max(end.time, start.time), preferredTimescale: 48_000))
+            if !start.isSure { out[run.range][Unsure.self] = true }
         }
         return out
+    }
+
+    /// Each word with when it began. Words timed as one share its time out.
+    private func timedWords() -> [Segment.Word] {
+        runs.flatMap { run -> [Segment.Word] in
+            let words = String(self[run.range].characters).split(whereSeparator: \.isWhitespace)
+            return words.enumerated().map { i, word in
+                let time = run[Unsure.self] == true ? nil : run.audioTimeRange
+                return Segment.Word(String(word), start: time.map { $0.start.seconds + $0.duration.seconds * Double(i) / Double(words.count) })
+            }
+        }
     }
 
     private func isBlank(_ range: Range<AttributedString.Index>) -> Bool {
@@ -72,7 +91,7 @@ extension AttributedString {
 
     /// Sentences with the time they span; a sentence longer than `maxLength`
     /// characters is broken at word boundaries into pieces of about that length. Untimed text is dropped.
-    func timedSentences(maxLength: Int) -> [(text: String, range: CMTimeRange)] {
+    func timedSentences(maxLength: Int) -> [(text: String, range: CMTimeRange, words: [Segment.Word])] {
         let string = String(characters)
         func tokens(_ unit: NLTokenUnit, in range: Range<String.Index>) -> [Range<AttributedString.Index>] {
             let tokenizer = NLTokenizer(unit: unit)
@@ -117,7 +136,7 @@ extension AttributedString {
         return ranges.compactMap { range in
             let times = self[range].runs.filter { !isBlank($0.range) }.compactMap(\.audioTimeRange)
             guard let first = times.first, let last = times.last else { return nil }
-            return (String(self[range].characters), CMTimeRange(start: first.start, end: last.end))
+            return (String(self[range].characters), CMTimeRange(start: first.start, end: last.end), AttributedString(self[range]).timedWords())
         }
     }
 }

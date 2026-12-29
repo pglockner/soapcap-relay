@@ -78,6 +78,19 @@ final class SessionTimeTests: XCTestCase {
         XCTAssertEqual(times.place(11).time, 17, accuracy: 0.001)
     }
 
+    /// So the echo filter leaves alone what can't be placed.
+    func testAWordTheClockIsNotSureOfHasNoTime() throws {
+        var text = AttributedString()
+        for (i, word) in ["Never", "mind", "that."].enumerated() {
+            var one = AttributedString(word + " ")
+            one.audioTimeRange = CMTimeRange(start: CMTime(seconds: Double(i), preferredTimescale: 1000), duration: CMTime(seconds: 0.5, preferredTimescale: 1000))
+            text += one
+        }
+        let segment = try XCTUnwrap(Segmenter.segments(in: text, speaker: "Client", place: { ($0 + 10, $0 != 1) }).first)
+        XCTAssertEqual(segment.words, [.init("Never", start: 10), .init("mind", start: nil), .init("that.", start: 12)])
+        XCTAssertEqual(segment.start, 10)
+    }
+
     func testAConvertedBufferKeepsItsStamp() throws {
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 1))
         let target = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: false))

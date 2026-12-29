@@ -61,6 +61,10 @@ De-identify by default, the De-identify button and Save transcript are gone.
 - `SessionModelTests.testALongTranscriptWithNoNameFoundSaysSoAndSoDoesItsFile`: there is no transcript file; testALongTranscriptWithNoNameFoundSaysSo covers the notice
 - `TranscriptFileTests`: Save as text writes the hand-off text instead of a transcript file
 
+## Gone with the old way of finding echoes
+
+- `TranscriptTests.testWordsAreLowercasedASCIIAndDistinct`: a line's words are no longer compared as a set; each is compared with what was said at the same moment
+
 ## Changed
 
 These still test what they did, without the note (no drafting stand-in, no
@@ -94,3 +98,4 @@ a choice about de-identifying.
 - `SessionModelTests.testANewSessionForgetsThatTheLastTranscriptCouldBeSaved`: what is saved is now the hand-off text
 - `SessionModelTests.testTheDeidentifyCheckFollowsTheModelFiles`: the model is part of setup, not optional
 - `SessionModelTests.testChosenLabelsAndLanguageReachCaptureTheTranscriptAndTheNote`: labels are chosen roles, and there is no note
+- `TranscriptTests.testDropsMicSideEchoOfSystemSideUtterance`: an echo is known by when each word was heard, so the lines have their words' times, and the echo comes with the words and not after them
