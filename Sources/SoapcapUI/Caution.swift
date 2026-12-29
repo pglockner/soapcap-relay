@@ -28,6 +28,9 @@ extension ShapeStyle where Self == Color {
     /// Green for what has been handed off.
     static var done: Color { shade("done", light: (0.11, 0.42, 0.21), dark: (0.44, 0.84, 0.56)) }
 
+    /// Green for the word to begin, seen from the side while looking at the call.
+    static var go: Color { shade("go", light: (0.11, 0.48, 0.20), dark: (0.20, 0.84, 0.29)) }
+
     private static func shade(_ name: String, light: (CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat)) -> Color {
         Color(nsColor: NSColor(name: name) { appearance in
             let (red, green, blue) = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light

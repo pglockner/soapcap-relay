@@ -8,8 +8,12 @@ import SwiftUI
 /// A call that nothing is heard from but `lines`.
 private final class PreviewCall: Capturing {
     let live: AsyncStream<LiveLine>
+    /// Whether it never comes up.
+    var isStuck = false
     init(_ lines: [LiveLine]) { live = AsyncStream { for line in lines { $0.yield(line) } } }
-    func start(micLabel: String, systemLabel: String, locale: Locale, echoCancellation: Bool) async throws {}
+    func start(micLabel: String, systemLabel: String, locale: Locale, echoCancellation: Bool) async throws {
+        if isStuck { try await Task.sleep(for: .seconds(3600)) }
+    }
     func pause() {}
     func resume() {}
     func stop() async -> [Segment] { [] }
@@ -37,6 +41,14 @@ private final class PreviewCall: Capturing {
 
 #Preview("Ready, with something needing attention") {
     sampleScreen { $0.needsAttention = true }
+}
+
+#Preview("Waiting to begin") {
+    let call = PreviewCall([])
+    call.isStuck = true
+    let m = SessionModel(makeCapture: { call })
+    m.start()
+    return ContentView().environmentObject(m).frame(width: 560, height: 420)
 }
 
 #Preview("Recording") {

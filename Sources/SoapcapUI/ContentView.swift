@@ -68,7 +68,7 @@ struct ContentView: View {
             } else {
                 switch m.phase {
                 case .idle: ReadyScreen()
-                case .starting: WorkingView(message: "Starting…")
+                case .starting: StartingScreen(waitsFor: m.recording?.waitsFor ?? .lastSession)
                 case .recording: TranscribingScreen(isPaused: false)
                 case .paused: TranscribingScreen(isPaused: true)
                 case .working(let msg): WorkingView(message: msg)

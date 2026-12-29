@@ -117,6 +117,11 @@ final class OffScreenWindow: NSWindow {
         (button(name) as? NSObject).flatMap { $0.value(forKey: "accessibilityEnabled") as? Bool }
     }
 
+    /// Where the button is.
+    func frame(_ name: String) -> NSRect? {
+        ((button(name) as? NSObject)?.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue
+    }
+
     /// What VoiceOver adds about the button.
     func hint(_ name: String) -> String? {
         (button(name) as? NSObject).flatMap { $0.value(forKey: "accessibilityHelp") as? String }

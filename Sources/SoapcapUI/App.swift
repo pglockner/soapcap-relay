@@ -133,17 +133,11 @@ public struct SoapcapApp: App {
             .defaultSize(width: 800, height: 600)
         Window("Report a Problem", id: ProblemReportView.window) { ProblemReportView() }
             .windowResizability(.contentSize)
-        // The session's time, in the menu bar for as long as a session runs:
-        // no window covers it there, as the call's window covers this one.
-        MenuBarExtra(isInserted: .constant(model.phase == .recording || model.phase == .paused)) {
+        // In the menu bar from the click on Start until Stop.
+        MenuBarExtra(isInserted: .constant([.starting, .recording, .paused].contains(model.phase))) {
             SessionMenu(m: model)
         } label: {
-            Label {
-                Text(SessionClock.text(model.elapsed)).monospacedDigit()
-            } icon: {
-                Image(systemName: model.phase == .paused ? "pause.fill" : "microphone.fill")
-            }
-            .labelStyle(.titleAndIcon)
+            SessionMenuLabel(m: model)
         }
         Settings { SettingsView(session: model) }
     }

@@ -13,7 +13,8 @@ struct TranscribingScreen: View {
                 SessionClock(title: "Paused", symbol: "pause.circle.fill", tint: .orange, elapsed: m.elapsed)
             } else {
                 // Nothing is recorded: the app listens, and what it hears becomes text.
-                SessionClock(title: "Transcribing", symbol: "microphone.fill", tint: .red, elapsed: m.elapsed, isLive: true)
+                SessionClock(title: "Transcribing", symbol: "microphone.fill", tint: .red, elapsed: m.elapsed, isLive: true,
+                             signal: m.canBegin ? .go : nil)
             }
             HStack {
                 if isPaused {

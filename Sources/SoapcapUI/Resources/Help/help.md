@@ -13,7 +13,7 @@ The first time, a setup screen asks for two permissions: **Microphone**, for you
 ## A session
 
 - Use headphones if you can, and turn on Do Not Disturb.
-- **Start session** begins transcribing. No audio is recorded: what is heard becomes text.
+- **Start session** gets your microphone and the call's audio ready. Wait until the screen, or the menu bar, says you can begin: nothing before that is captured. No audio is recorded: what is heard becomes text.
 - **Pause** stops listening, and **Resume** carries on. Muting yourself in the call doesn't mute your microphone in Relay, so choose **Pause** before saying anything that shouldn't be in the transcript. The session's time shows in the menu bar while it runs.
 - **Stop** ends the session. It can't be taken up again. Its transcript is kept under **Recent** once names are removed, and **Start next session** begins the next one meanwhile.
 
