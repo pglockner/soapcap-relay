@@ -23,7 +23,7 @@ struct ContentView: View {
     /// Nothing is being recorded, there is no transcript on the screen, and
     /// quitting would lose none that isn't saved.
     private var isBeforeASession: Bool {
-        if m.wouldLoseSession { return false }
+        if m.recording != nil || m.wouldLoseSession { return false }
         if needsNotice { return true }
         switch m.phase {
         case .idle: return true

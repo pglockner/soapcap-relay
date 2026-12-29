@@ -418,7 +418,11 @@ final class SessionModel: ObservableObject {
 
     /// Whether the app going now would lose something: a session still being
     /// heard or transcribed, or one that isn't on the disk.
-    var wouldLoseSession: Bool { recording != nil || !recent.unsaved.isEmpty }
+    var wouldLoseSession: Bool { hasHeard || !recent.unsaved.isEmpty }
+
+    /// Whether there is a recording with something in it to lose. Until it
+    /// says "You can begin" nothing is taken in.
+    var hasHeard: Bool { recording != nil && phase != .starting }
 
     /// Whether the checks can be opened: not while a session is being
     /// transcribed or something is in progress, since they take the screen.

@@ -1,4 +1,5 @@
 import AppKit
+import SoapcapCapture
 import SoapcapCore
 import SoapcapDeidentify
 import XCTest
@@ -87,5 +88,42 @@ import XCTest
         await waitFor("recording") { m.phase == .recording }
         XCTAssertEqual(AppDelegate().applicationShouldTerminate(.shared), .terminateCancel)
         XCTAssertTrue(asked.last?.contains("lose this recording?") == true, asked.last ?? "")
+    }
+
+    /// Nothing is captured before "You can begin", so quitting loses nothing
+    /// then, but for an earlier session whose names are still being removed.
+    func testQuittingWhileItSaysToWaitAsksOnlyAboutAnEarlierSession() async throws {
+        final class StuckCapture: Capturing {
+            let live = AsyncStream<LiveLine> { $0.finish() }
+            func start(micLabel: String, systemLabel: String, locale: Locale, echoCancellation: Bool) async throws { try await Task.sleep(for: .seconds(3600)) }
+            func begin() {}
+            func pause() {}
+            func resume() {}
+            func stop() async -> [Segment] { [] }
+        }
+        let names = FakeDeidentifier()
+        var captures: [Capturing] = [StuckCapture(), FakeCapture([Segment(speaker: "Client", id: 1, text: "hello")]), StuckCapture()]
+        let setup = ModelSetup(download: { _ in }, verify: {}, presence: { .complete }, defaults: MemoryDefaults(), delete: {})
+        let m = SessionModel(pasteboard: pasteboard, makeCapture: { captures.removeFirst() }, settings: SessionSettings(defaults: MemoryDefaults()),
+                             deidentifying: names, setup: setup, checks: { [] })
+        AppDelegate.session = m
+        m.start()
+        XCTAssertEqual(m.phase, .starting)
+        XCTAssertEqual(AppDelegate().applicationShouldTerminate(.shared), .terminateNow)
+        XCTAssertEqual(asked, [])
+        m.cancelStart()
+
+        names.holds = true
+        m.start()
+        await waitFor("recording") { m.phase == .recording }
+        m.stop()
+        await waitFor("the names") { m.phase == .transcript && names.held != nil }
+        m.start()
+        XCTAssertEqual(m.phase, .starting)
+        XCTAssertEqual(AppDelegate().applicationShouldTerminate(.shared), .terminateCancel)
+        XCTAssertEqual(asked.count, 1)
+        XCTAssertTrue(asked[0].hasPrefix("Quit and lose 1 transcript? Names are still being removed."), asked[0])
+        names.release()
+        m.cancelStart()
     }
 }

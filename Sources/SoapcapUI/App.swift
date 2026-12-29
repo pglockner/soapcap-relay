@@ -58,7 +58,7 @@ extension AppDelegate {
     /// Said below the question when it is about more than the latest changes.
     @MainActor private static func changesLostToo(in session: SessionModel) -> String {
         let changed = session.recent.unsaved.filter(session.recent.isKeptAsBefore).count
-        guard changed > 0, session.recording != nil || changed < session.recent.unsaved.count else { return "" }
+        guard changed > 0, session.hasHeard || changed < session.recent.unsaved.count else { return "" }
         return " What you last changed in \(changed == 1 ? "1 other transcript" : "\(changed) other transcripts") is lost too."
     }
 
@@ -68,7 +68,7 @@ extension AppDelegate {
         let changed = session.recent.unsaved.filter(session.recent.isKeptAsBefore)
         let unsaved = session.recent.unsaved.filter { !session.recent.isKeptAsBefore($0) }
         let transcripts = unsaved.count == 1 ? "1 transcript" : "\(unsaved.count) transcripts"
-        if session.recording != nil {
+        if session.hasHeard {
             return ("Quit and lose this recording?", unsaved.isEmpty ? "It isn’t kept yet, and it can’t be got back."
                     : "It isn’t kept yet, and neither \(unsaved.count == 1 ? "is" : "are") \(transcripts). They can’t be got back.")
         }
