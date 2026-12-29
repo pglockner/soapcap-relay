@@ -126,17 +126,30 @@ import XCTest
         XCTAssertEqual(m.phase, .recording)
     }
 
-    /// Escape cancels, as the button does, once the button is there.
-    func testCancelIsThereOnceTheWaitIsNoticed() async {
+    /// Escape cancels from the first moment, the button once it can be seen.
+    func testEscapeCancelsAtOnceAndTheButtonIsThereOnceTheWaitIsNoticed() async {
         let m = model { HeldCapture() }
         let screen = screen(m)
         m.start()
         await screen.settle()
         XCTAssertFalse(screen.buttons.contains("Cancel"), "an impatient second click could hit it")
-        await screen.settle(2.2)
-        XCTAssertTrue(screen.words.contains { $0.contains("Waiting for") }, "\(screen.words)")
         await screen.key("\u{1b}", code: 53)
         XCTAssertEqual(m.phase, .idle)
+        m.start()
+        await screen.settle(2.3)
+        XCTAssertTrue(screen.words.contains { $0.contains("Waiting for") }, "\(screen.words)")
+        await screen.press("Cancel")
+        XCTAssertEqual(m.phase, .idle)
+    }
+
+    /// The model takes a lot of memory, just when macOS has much to do.
+    func testTheModelIsNotTriedWhileItSaysToWait() async {
+        let m = model { HeldCapture() }
+        m.start()
+        XCTAssertEqual(m.phase, .starting)
+        XCTAssertFalse(m.deidentifyTest.canStart)
+        m.cancelStart()
+        XCTAssertTrue(m.deidentifyTest.canStart)
     }
 
     /// The recognizer got stuck with one side. The other's words are there,

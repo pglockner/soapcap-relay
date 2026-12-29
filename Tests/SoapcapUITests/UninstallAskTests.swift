@@ -111,6 +111,9 @@ import XCTest
         XCTAssertEqual(m.phase, .starting)
         XCTAssertEqual(AppDelegate().applicationShouldTerminate(.shared), .terminateNow)
         XCTAssertEqual(asked, [])
+        _ = UninstallButton.confirm(uninstaller, leaving: m)
+        XCTAssertFalse(asked[0].contains("lost"), asked[0])
+        asked = []
         m.cancelStart()
 
         names.holds = true

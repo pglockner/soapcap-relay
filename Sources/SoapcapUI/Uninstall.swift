@@ -141,7 +141,7 @@ struct UninstallButton: View {
         question.informativeText = [uninstaller.summary,
                                     waiting == 0 ? nil : waiting == 1 ? "1 transcript hasn’t been handed off, and will be lost."
                                         : "\(waiting) transcripts haven’t been handed off, and will be lost.",
-                                    session.recording == nil ? nil : "The session being recorded will be lost."]
+                                    !session.hasHeard ? nil : "The session being recorded will be lost."]
             .compactMap { $0 }.joined(separator: "\n\n")
         // Beside a destructive button macOS gives Return to neither; Escape is Cancel's.
         question.addButton(withTitle: "Cancel")

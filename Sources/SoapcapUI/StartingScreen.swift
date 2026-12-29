@@ -46,7 +46,12 @@ struct StartingScreen: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if wait != .short { Button("Cancel") { m.cancelStart() }.keyboardShortcut(.cancelAction) }
+            // Escape cancels from the first moment. The button can't be seen
+            // or clicked then: a second click on Start mustn't hit it.
+            Button("Cancel") { m.cancelStart() }.keyboardShortcut(.cancelAction)
+                .opacity(wait == .short ? 0 : 1)
+                .allowsHitTesting(wait != .short)
+                .accessibilityHidden(wait == .short)
         }
         .fixedSize(horizontal: false, vertical: true)
     }

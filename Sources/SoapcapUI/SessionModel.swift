@@ -25,7 +25,7 @@ final class SessionModel: ObservableObject {
 
     @Published var phase: Phase = .idle {
         didSet {
-            deidentifyTest.isBlocked = phase == .recording || phase == .paused
+            deidentifyTest.isBlocked = [.starting, .recording, .paused].contains(phase)
             switch phase {
             case .idle, .recent, .starting, .recording, .paused: stage = .record
             case .transcript: stage = .transcript
