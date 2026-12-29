@@ -1,7 +1,8 @@
 import AVFoundation
 
 /// Somewhere audio comes from. Buffers arrive already converted to `format`,
-/// on whatever thread the source uses.
+/// on whatever thread the source uses, each a `HeardBuffer` where macOS says
+/// when it was heard.
 protocol AudioSource: AnyObject {
     /// Called with a short message if the source stops working mid-session,
     /// and again if it comes back.
@@ -28,7 +29,8 @@ final class BufferConverter {
             converter.channelMap = (0..<Int(target.channelCount)).map { NSNumber(value: min($0, last)) }
         }
         let capacity = AVAudioFrameCount((Double(buffer.frameLength) * target.sampleRate / buffer.format.sampleRate).rounded(.up))
-        guard capacity > 0, let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return nil }
+        guard capacity > 0, let out = HeardBuffer(pcmFormat: target, frameCapacity: capacity) else { return nil }
+        out.heard = (buffer as? HeardBuffer)?.heard
         var error: NSError?
         var consumed = false
         converter.convert(to: out, error: &error) { _, status in

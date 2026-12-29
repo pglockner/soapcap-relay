@@ -47,17 +47,19 @@ public final class CaptureSession: @unchecked Sendable {
     /// What the start is waiting for, as that changes, until it is over.
     public let waits: AsyncStream<CaptureWait>
     private let waitContinuation: AsyncStream<CaptureWait>.Continuation
+    private let time: SessionTime
     private var sides: [any CaptureSide]
     /// Makes the microphone and the call's audio, given whether to cancel echo.
     private let sources: (Bool) -> (microphone: AudioSource, call: AudioSource)
 
     public convenience init() { self.init(sides: []) }
 
-    /// Tests give sides that are already up, or sources of their own.
-    init(sides: [any CaptureSide] = [], sources: @escaping (Bool) -> (microphone: AudioSource, call: AudioSource) = {
+    /// Tests give sides that are already up, or sources and a clock of their own.
+    init(sides: [any CaptureSide] = [], time: SessionTime = SessionTime(), sources: @escaping (Bool) -> (microphone: AudioSource, call: AudioSource) = {
         (MicrophoneSource(engine: SystemInputEngine(cancelsEcho: $0)), SystemAudioSource())
     }) {
         self.sides = sides
+        self.time = time
         self.sources = sources
         (live, liveContinuation) = AsyncStream.makeStream(of: LiveLine.self)
         (waits, waitContinuation) = AsyncStream.makeStream(of: CaptureWait.self)
@@ -78,7 +80,7 @@ public final class CaptureSession: @unchecked Sendable {
         let sources = sources(echoCancellation)
         for (source, label) in [(sources.microphone, micLabel), (sources.call, systemLabel)] {
             let transcriber = try await Recognizer.transcriber(locale: locale, live: true)
-            made.append(Track(source: source, speaker: label, transcriber: transcriber) { continuation.yield($0) })
+            made.append(Track(source: source, speaker: label, transcriber: transcriber, time: time) { continuation.yield($0) })
         }
         try await StartTimes.time("speech model there") { try await Recognizer.prepare(made.map(\.module), locale: locale) }
         try Task.checkCancellation()
@@ -125,10 +127,10 @@ public final class CaptureSession: @unchecked Sendable {
     }
 
     /// Takes both sides in from here on.
-    public func begin() { for side in sides { side.isPaused = false } }
+    public func begin() { resume() }
 
-    public func pause() { for side in sides { side.isPaused = true } }
-    public func resume() { for side in sides { side.isPaused = false } }
+    public func pause() { time.rest(); for side in sides { side.isPaused = true } }
+    public func resume() { time.run(); for side in sides { side.isPaused = false } }
 
     /// Ends capture and returns both sides' segments, ready for `Transcript.render`.
     public func stop() async -> [Segment] {

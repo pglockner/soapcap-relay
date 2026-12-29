@@ -79,8 +79,10 @@ final class AudioTap: @unchecked Sendable {
             ]) else { throw CaptureError.callAudioFailed("no device") }
             self.device = device
             // This is the call that waits for the permission question.
-            proc = try IOProc(device: device.id, queue: delivery) { _, input, _, _, _ in
-                if let buffer = AVAudioPCMBuffer(pcmFormat: format, bufferListNoCopy: input) { onBuffer(buffer) }
+            proc = try IOProc(device: device.id, queue: delivery) { _, input, time, _, _ in
+                guard let buffer = HeardBuffer(pcmFormat: format, bufferListNoCopy: input) else { return }
+                buffer.heard = time.pointee.seconds
+                onBuffer(buffer)
             }
         } catch {
             close()

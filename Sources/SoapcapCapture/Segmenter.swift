@@ -13,11 +13,13 @@ public enum Segmenter {
     public static let gap: TimeInterval = 1.5
     public static let maxLength = 40
 
-    /// Segments are numbered from `firstID`, in order.
+    /// Segments are numbered from `firstID`, in order. `place` gives where in
+    /// the session a time of the recognizer's belongs, and whether that is sure.
     public static func segments(in text: AttributedString, speaker: String, firstID: Int = 1,
-                                gap: TimeInterval = gap, maxLength: Int = maxLength) -> [Segment] {
+                                gap: TimeInterval = gap, maxLength: Int = maxLength,
+                                place: ((Double) -> (time: Double, isSure: Bool))? = nil) -> [Segment] {
         var out: [Segment] = []
-        for chunk in text.splitAtTimeGaps(threshold: gap) {
+        for chunk in (place.map(text.placed) ?? text).splitAtTimeGaps(threshold: gap) {
             for piece in chunk.timedSentences(maxLength: maxLength) {
                 let words = piece.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !words.isEmpty else { continue }
@@ -33,6 +35,18 @@ public enum Segmenter {
 }
 
 extension AttributedString {
+    /// This text with each time in it moved to where it belongs in the session.
+    func placed(_ place: (Double) -> (time: Double, isSure: Bool)) -> AttributedString {
+        var out = self
+        for run in runs {
+            guard let time = run.audioTimeRange else { continue }
+            let start = place(time.start.seconds), end = place(time.end.seconds)
+            out[run.range].audioTimeRange = CMTimeRange(start: CMTime(seconds: start.time, preferredTimescale: 48_000),
+                                                        end: CMTime(seconds: max(end.time, start.time), preferredTimescale: 48_000))
+        }
+        return out
+    }
+
     private func isBlank(_ range: Range<AttributedString.Index>) -> Bool {
         String(self[range].characters).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }

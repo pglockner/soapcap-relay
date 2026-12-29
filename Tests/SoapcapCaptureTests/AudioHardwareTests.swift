@@ -58,6 +58,36 @@ final class AudioHardwareTests: XCTestCase {
         XCTAssertEqual(heard.withLock { $0.buffers }, atStop.buffers, "buffers came after stop")
     }
 
+    /// Both sides are put in order by macOS's own stamps, so each way of
+    /// hearing has to give them, by the Mac's clock.
+    func testEveryBufferSaysWhenItWasHeard() async throws {
+        let late = OSAllocatedUnfairLock(initialState: [String: [Double?]]())
+        func note(_ way: String) -> (AVAudioPCMBuffer) -> Void {
+            { buffer in
+                let now = AVAudioTime.seconds(forHostTime: mach_absolute_time())
+                late.withLock { $0[way, default: []].append((buffer as? HeardBuffer)?.heard.map { now - $0 }) }
+            }
+        }
+        let tap = AudioTap()
+        try await tap.start(.ownSilenced, onBuffer: note("tap"))
+        try await Task.sleep(for: .milliseconds(500))
+        await tap.stop()
+        let engine = SystemInputEngine()
+        if engine.inputSampleRate > 0 {
+            engine.installTap(note("microphone"))
+            try engine.start()
+            try await Task.sleep(for: .milliseconds(500))
+            engine.stop()
+            let voice = try VoiceProcessedInput(sampleRate: 48000, handler: note("voice processing"))
+            try await Task.sleep(for: .seconds(1))
+            voice.stop()
+        }
+        for (way, seconds) in late.withLock({ $0 }) {
+            XCTAssertGreaterThan(seconds.count, 3, way)
+            XCTAssertTrue(seconds.allSatisfy { $0.map { (-0.1...1).contains($0) } ?? false }, "\(way): heard so many seconds before it came: \(seconds)")
+        }
+    }
+
     /// Starts `engine`, waits for at least three buffers and `minimum`, then
     /// stops it and checks that nothing comes after.
     private func deliversUntilStopped(_ engine: SystemInputEngine, for minimum: Duration = .zero) async throws {

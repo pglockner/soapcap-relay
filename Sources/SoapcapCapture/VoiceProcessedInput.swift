@@ -25,7 +25,7 @@ final class VoiceProcessedInput {
     /// Starts it on the default input and output. On a failure nothing is left behind.
     init(sampleRate: Double, handler: @escaping (AVAudioPCMBuffer) -> Void) throws {
         guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 1, interleaved: false),
-              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: Self.maxFrames) else {
+              let buffer = HeardBuffer(pcmFormat: format, frameCapacity: Self.maxFrames) else {
             throw Failure(step: "format", status: kAudio_ParamError)
         }
         context = VoiceInputContext(buffer: buffer, handler: handler)
@@ -113,11 +113,11 @@ private let silence: AURenderCallback = { _, flags, _, _, _, data in
 /// samples, a buffer made in advance to take them, and where they go.
 private final class VoiceInputContext {
     var unit: AudioUnit?
-    let buffer: AVAudioPCMBuffer
+    let buffer: HeardBuffer
     let list: UnsafeMutablePointer<AudioBufferList>
     let handler: (AVAudioPCMBuffer) -> Void
 
-    init(buffer: AVAudioPCMBuffer, handler: @escaping (AVAudioPCMBuffer) -> Void) {
+    init(buffer: HeardBuffer, handler: @escaping (AVAudioPCMBuffer) -> Void) {
         self.buffer = buffer
         list = buffer.mutableAudioBufferList
         self.handler = handler
@@ -130,6 +130,7 @@ private final class VoiceInputContext {
         let status = AudioUnitRender(unit, flags, timeStamp, bus, frames, list)
         guard status == noErr else { return status }
         buffer.frameLength = frames
+        buffer.heard = timeStamp.pointee.seconds
         handler(buffer)
         return noErr
     }

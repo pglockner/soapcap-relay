@@ -184,7 +184,7 @@ final class SystemInputEngine: InputEngine {
     private func plain(_ device: AudioObjectID, _ format: AVAudioFormat,
                        _ handler: @escaping (AVAudioPCMBuffer) -> Void) throws -> IOProc {
         var changeTold = false
-        guard let proc = try? IOProc(device: device, queue: delivery, block: { [weak self] _, input, _, output, _ in
+        guard let proc = try? IOProc(device: device, queue: delivery, block: { [weak self] _, input, time, output, _ in
             // A device that also plays is given silence to play.
             for buffer in UnsafeMutableAudioBufferListPointer(output) {
                 if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) }
@@ -200,7 +200,9 @@ final class SystemInputEngine: InputEngine {
                 return
             }
             var first = AudioBufferList(mNumberBuffers: 1, mBuffers: input.pointee.mBuffers)
-            if let buffer = AVAudioPCMBuffer(pcmFormat: format, bufferListNoCopy: &first) { handler(buffer) }
+            guard let buffer = HeardBuffer(pcmFormat: format, bufferListNoCopy: &first) else { return }
+            buffer.heard = time.pointee.seconds
+            handler(buffer)
         }) else { throw CaptureError.noMicrophone }
         return proc
     }
