@@ -73,9 +73,9 @@ final class DeidentifyTests: XCTestCase {
 
     /// De-identifies `lines`, in which the model finds what stands between
     /// ‹ and › and nothing else: ‹Smith› is a last name, ‹f:Pat› a first
-    /// name, ‹u:mary› a user name and ‹c:Paris› a place.
+    /// name, ‹u:mary› a user name and ‹l:Paris› a place.
     private func found(_ lines: [String]) async throws -> DeidentifiedTranscript {
-        let labels = ["f": "FIRST_NAME", "u": "USERNAME", "c": "CITY", "l": "LOCATION", "a": "STREET_ADDRESS", "o": "OTHER"]
+        let labels = ["f": "FIRST_NAME", "u": "USERNAME", "l": "LOCATION", "a": "STREET_ADDRESS", "o": "OTHER"]
         var plain: [String] = [], marks: [MarkDetector.Mark] = []
         for line in lines {
             var out = ""
@@ -160,9 +160,10 @@ final class DeidentifyTests: XCTestCase {
         try await check("longer names", ["‹f:Sam› did the same as Samantha and Samuel."], ["[N] did the same as Samantha and Samuel."])
     }
 
-    func testC9_onlyNamesAndNotPlacesOrOtherDetails() async throws {
-        let made = try await found(["I left ‹c:Stratford›-Upon-Avon for ‹c:Paris›, one of two Parises.", "Upon my word, Avon is nice."])
-        XCTAssertEqual(made.lines.map(\.words), ["I left [CITY_1]-Upon-Avon for [CITY_2], one of two Parises.", "Upon my word, Avon is nice."])
+    /// Unlike a name's.
+    func testC9_aPlaceGoesWhereverItStandsButNotItsPluralOrWhatIsJoinedToIt() async throws {
+        let made = try await found(["I left ‹l:Stratford›-Upon-Avon for ‹l:Paris›, one of two Parises.", "Upon my word, Avon is nice, and so is Paris."])
+        XCTAssertEqual(made.lines.map(\.words), ["I left [LOCATION_1]-Upon-Avon for [LOCATION_2], one of two Parises.", "Upon my word, Avon is nice, and so is [LOCATION_2]."])
     }
 
     /// Taking in the rest of a word may run into something else that goes.
