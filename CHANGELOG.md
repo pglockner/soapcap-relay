@@ -14,6 +14,8 @@
 - When you say the client's own words back, your line is no longer taken for an echo and left out (0.2.1)
 - Stopping always comes to an end, even if macOS's speech recognition gets stuck with one side. What was transcribed by then is kept, and the transcript says that some may be missing (0.2.1)
 - **Report a Problem** includes how long the last start took (0.2.1)
+- A city, state or country found once is now taken out everywhere it's said in the transcript, as names already were. Best effort: a place it never recognizes still stays (0.2.2)
+- Initials written with periods, such as "J.D.", are now taken out too. Best effort: some are still missed, such as initials without periods or ones that are also a common abbreviation, like "P.T." (0.2.2)
 
 ## 0.1 (2026-12-22 – 2026-12-24)
 
