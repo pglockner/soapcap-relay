@@ -350,7 +350,7 @@ final class RemovalTests: XCTestCase {
         [("Maryanne", ["Maryanne"]), ("Mary Anne", ["Mary", "Anne"]), ("Mary-Anne", ["Mary-Anne"])],
         [("Smith-Jones", ["Smith-Jones"]), ("Smith Jones", ["Smith", "Jones"])],
         [("OBrien", ["OBrien"]), ("O'Brien", ["O'Brien"]), ("O Brien", ["O", "Brien"])],
-        [("JR", ["JR"]), ("J.R.", ["J.R"]), ("J. R.", ["J", "R"])],
+        [("PT", ["PT"]), ("P.T.", ["P.T"]), ("P. T.", ["P", "T"])], // nobody's initials, or they would be gone already
         [("555123", ["555123"]), ("555-123", ["555-123"]), ("555 123", ["555", "123"])],
         [("Vanderberg", ["Vanderberg"]), ("Van der Berg", ["Van", "Berg"])],
     ]
@@ -378,7 +378,7 @@ final class RemovalTests: XCTestCase {
                     tickAll(&r)
                     XCTAssertEqual(r.asked?.hits.count, ways.count, what)
                     r.remove()
-                    // The last period of "J. R." may stay behind.
+                    // The last period of "P. T." may stay behind.
                     XCTAssertEqual(words(r).map { $0.replacingOccurrences(of: "].", with: "]") }, turns.map { _ in "I saw [REMOVED_1] today." }, what)
                     XCTAssertEqual(r.removedCount, ways.count, what)
                     r.undo()
@@ -468,8 +468,8 @@ final class RemovalTests: XCTestCase {
     /// think of. With everything offered ticked: no way of writing what was
     /// asked for is left, nothing else is gone, and the counts are right.
     func testC5_nothingAskedForIsLeftHoweverItIsWritten() async throws {
-        let some = ["Mc", "Donald", "McDonald", "Mc-Donald", "Ann", "Annann", "Ann-Ann", "O'Brien", "O", "Brien", "J.R.", "J.", "R.", "JR", "and", "[DATE_1]"]
-        let asked = ["McDonald", "Mc Donald", "AnnAnn", "Ann Ann", "OBrien", "O'Brien", "O Brien", "JR", "J. R."]
+        let some = ["Mc", "Donald", "McDonald", "Mc-Donald", "Ann", "Annann", "Ann-Ann", "O'Brien", "O", "Brien", "P.T.", "P.", "T.", "PT", "and", "[DATE_1]"]
+        let asked = ["McDonald", "Mc Donald", "AnnAnn", "Ann Ann", "OBrien", "O'Brien", "O Brien", "PT", "P. T."]
         var seed: UInt64 = 7
         func next(_ below: Int) -> Int {
             seed = seed &* 6364136223846793005 &+ 1442695040888963407
@@ -582,7 +582,7 @@ final class RemovalTests: XCTestCase {
     }
 
     func testC5_piecesAreExactlyTheText() async throws {
-        let hard = ["  two  spaces, and a tab\there ", "…well—I—“don't” know?! 5'10\", 24/7, A.B.", "[DATE_1][DATE_2]x[PHONE_1]", "e\u{301}😀 — ok", "-- - —", "it's James's and the boys'"]
+        let hard = ["  two  spaces, and a tab\there ", "…well—I—“don't” know?! 5'10\", 24/7, P.T.", "[DATE_1][DATE_2]x[PHONE_1]", "e\u{301}😀 — ok", "-- - —", "it's James's and the boys'"]
         let transcript = try await deidentified(hard.map { "Client: \($0)" })
         XCTAssertEqual(transcript.lines.count, hard.count)
         let r = Removal(transcript)
