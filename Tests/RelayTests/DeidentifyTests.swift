@@ -161,9 +161,12 @@ final class DeidentifyTests: XCTestCase {
     }
 
     /// Unlike a name's.
-    func testC9_aPlaceGoesWhereverItStandsButNotItsPluralOrWhatIsJoinedToIt() async throws {
+    func testC9_aPlaceGoesWhereverItStandsButNotItsPluralOrWhatIsJoinedToItNorOtherDetails() async throws {
         let made = try await found(["I left ‹l:Stratford›-Upon-Avon for ‹l:Paris›, one of two Parises.", "Upon my word, Avon is nice, and so is Paris."])
         XCTAssertEqual(made.lines.map(\.words), ["I left [LOCATION_1]-Upon-Avon for [LOCATION_2], one of two Parises.", "Upon my word, Avon is nice, and so is [LOCATION_2]."])
+        // No other detail does.
+        let address = try await found(["I'm on ‹a:Oak Street›, by the oak.", "Oak Street, yes."])
+        XCTAssertEqual(address.lines.map(\.words), ["I'm on [STREET_ADDRESS_1], by the oak.", "Oak Street, yes."])
     }
 
     /// Taking in the rest of a word may run into something else that goes.
