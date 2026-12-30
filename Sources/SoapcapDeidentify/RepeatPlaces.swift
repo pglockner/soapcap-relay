@@ -7,13 +7,17 @@ enum RepeatPlaces {
     static let followed = "LOCATION"
 
     /// Words that begin a place and are none by themselves. The model often
-    /// finds only them: "New" of "New Zealand", "Salt" of "Salt Lake City".
+    /// finds only them: "New" of "New Zealand", "Little" of "Little Rock". Two
+    /// words are here only if they are no place either, so what is found as
+    /// "Little Rock" or "Salt Lake" is whole.
     private static let beginnings: Set<Substring> = [
         "New", "Old", "North", "South", "East", "West", "Northern", "Southern", "Eastern", "Western", "Central", "Upper", "Lower",
         "Great", "Grand", "Big", "Little", "Long", "United",
         "San", "Santa", "Santo", "Saint", "St", "Los", "Las", "El", "La", "Des", "Le", "Fort", "Ft", "Port", "Mount", "Mt", "Cape", "Lake",
         "Salt", "Cedar", "Palm", "Oak", "Pine", "Rock", "Rocky", "Spring", "Silver", "Coral", "Red", "Blue", "Green", "White", "Black",
         "Puerto", "Costa", "Saudi", "Sri", "Hong", "Rhode", "Baton", "Staten", "Burkina", "Sierra", "Czech",
+        "West Palm", "North Palm", "North Little", "South Lake", "South Salt", "New South", "New Port", "Port Saint", "Port St", "East St", "Mount St",
+        "South San", "Old San", "North Las", "East Los", "South El", "West Des",
     ]
     /// What no place goes on with, though it has a capital.
     private static let notPlaces: Set<Substring> = [
@@ -28,7 +32,7 @@ enum RepeatPlaces {
         let others = found.filter { $0.label != followed }
         var places = found.filter { $0.label == followed }
         for i in places.indices {
-            while isBeginning(text[places[i].range]), let next = nextWord(after: places[i].range, in: text),
+            while beginnings.contains(text[places[i].range]), let next = nextWord(after: places[i].range, in: text),
                   !others.contains(where: { $0.range.overlaps(next) }) {
                 places[i].range = places[i].range.lowerBound..<next.upperBound
             }
@@ -43,10 +47,6 @@ enum RepeatPlaces {
         }
     }
 
-    private static func isBeginning(_ place: Substring) -> Bool {
-        place.split(whereSeparator: { " .".contains($0) }).allSatisfy(beginnings.contains)
-    }
-
     /// The word a space after `range` ("St." may have its period), if it can
     /// be more of a place: a capital and small letters, so neither "I" nor
     /// the beginning of "A.A.".
@@ -57,15 +57,17 @@ enum RepeatPlaces {
         return next.1.startIndex..<next.1.endIndex
     }
 
-    /// `name` as a whole word, and not in a longer row of letters ("L.A" in
-    /// "U.C.L.A."), its apostrophes and accents written either way.
+    /// `name` as a whole word, its apostrophes and accents written either way.
+    /// One with periods is not looked for in a longer row of letters ("L.A" in
+    /// "U.C.L.A."); any other may stand right before one ("Boston.I").
     private static func pattern(for name: String) -> NSRegularExpression {
         let letters = name.map { letter -> String in
             if letter == "'" { return "['’]" }
             let ways = Set([String(letter).precomposedStringWithCanonicalMapping, String(letter).decomposedStringWithCanonicalMapping].map { Array($0.unicodeScalars) })
             return "(?:" + ways.map { NSRegularExpression.escapedPattern(for: String(String.UnicodeScalarView($0))) }.joined(separator: "|") + ")"
         }
-        return try! NSRegularExpression(pattern: #"(?<!\w)(?<!\b\w\.)"# + letters.joined() + #"(?!\w)(?!\.\w\b)"#)
+        let whole = #"(?<!\w)"# + letters.joined() + #"(?!\w)"#
+        return try! NSRegularExpression(pattern: name.contains(".") ? #"(?<!\b\w\.)"# + whole + #"(?!\.\w\b)"# : whole)
     }
 
     private static func straight(_ name: Substring) -> String { String(name).replacing("’", with: "'") }

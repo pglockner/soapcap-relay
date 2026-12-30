@@ -97,6 +97,12 @@ final class SpanFilterTests: XCTestCase {
         XCTAssertEqual(Redactor.redact(text, SpanFilter.removingOverlaps(all)).text, "It's [USERNAME_1]. Later [USERNAME_1] said hi.")
     }
 
+    func testASpanRightBesideAnotherIsApartFromIt() {
+        let text = "abcdef"
+        func span(_ part: String) -> Span { Span(text.range(of: part)!, "X") }
+        XCTAssertEqual(SpanFilter.apart(["ab", "bc", "de", "ef"].map(span), from: [span("cd")]).map { String(text[$0.range]) }, ["ab", "ef"])
+    }
+
     func testASpanIsSplitAtALineBreak() {
         let text = "at 12 Elm\nStreet today"
         let pieces = SpanFilter.splitAtLineBreaks([span(text, "12 Elm\nStreet", "STREET_ADDRESS")], in: text)
@@ -190,6 +196,9 @@ final class RepeatPlacesTests: XCTestCase {
                         "From [LOCATION_1]. A COLA in [LOCATION_1]. By the [LOCATION_2], that lake.")
         try await check("In L.A. for U.C.L.A. and L.A.X., an LPA, then L.A. again.", [("L.A.", "LOCATION")],
                         "In [LOCATION_1]. for U.C.L.A. and L.A.X., an LPA, then [LOCATION_1]. again.")
+        // A lost space hides neither.
+        try await check("In Boston. In Boston.I like it. In L.A. and hot.L.A. again.", [("Boston", "LOCATION"), ("L.A.", "LOCATION")],
+                        "In [LOCATION_1]. In [LOCATION_1].I like it. In [LOCATION_2]. and hot.[LOCATION_2]. again.")
         // Unlike a name, neither its plural nor what is joined to it.
         try await check("Stratford-Upon-Avon, then Paris. Two Parises. Avon is nice.", [("Stratford", "LOCATION"), ("Paris", "LOCATION")],
                         "[LOCATION_1]-Upon-Avon, then [LOCATION_2]. Two Parises. Avon is nice.")
@@ -213,9 +222,11 @@ final class RepeatPlacesTests: XCTestCase {
     func testTheBeginningOfAPlaceIsNotFollowedByItself() async throws {
         try await check("To New Zealand. New shoes, New Year. Is New Zealand far?", [("New", "LOCATION")],
                         "To [LOCATION_1]. New shoes, New Year. Is [LOCATION_1] far?")
-        try await check("To Salt Lake City Monday. Salt helps. Salt Lake City is dry.", [("Salt", "LOCATION")],
-                        "To [LOCATION_1] Monday. Salt helps. [LOCATION_1] is dry.")
+        try await check("To West Palm Beach Monday. West of it. West Palm Beach is dry.", [("West", "LOCATION")],
+                        "To [LOCATION_1] Monday. West of it. [LOCATION_1] is dry.")
         try await check("From St. Louis to St. Paul on Oak St. and St. Louis.", [("St.", "LOCATION")], "From [LOCATION_1] to St. Paul on Oak St. and [LOCATION_1].")
+        try await check("From Ft. Worth to Mt. Rainier and East St. Louis.", [("Ft.", "LOCATION"), ("Mt.", "LOCATION"), ("East St.", "LOCATION")],
+                        "From [LOCATION_1] to [LOCATION_2] and [LOCATION_3].")
         // It takes in nothing that can't be more of a place, or already goes.
         for rest in [" Monday", " A.A. group", " AA group", " Dr. Kim", " I went", "\nHaven", ", Haven"] {
             try await check("Up North\(rest). North of here.", [("North", "LOCATION")], "Up [LOCATION_1]\(rest). North of here.")
@@ -228,6 +239,10 @@ final class RepeatPlacesTests: XCTestCase {
         for next in ["Monday", "Mom", "A.A.", "AA", "D.C.", "Dr. Kim", "Medical Center"] {
             try await check("In Denver \(next) rang. In Denver \(next) cried. Denver was nice.", [("Denver", "LOCATION")],
                             "In [LOCATION_1] \(next) rang. In [LOCATION_1] \(next) cried. [LOCATION_1] was nice.")
+        }
+        // Nor a place made of two beginnings, found whole or in part.
+        for (place, found) in [("Little Rock", "Little Rock"), ("Little Rock", "Little"), ("Cape Coral", "Cape Coral"), ("Silver Spring", "Silver Spring"), ("Salt Lake", "Salt Lake")] {
+            try await check("In \(place) Mom called. \(place) is hot.", [(found, "LOCATION")], "In [LOCATION_1] Mom called. [LOCATION_1] is hot.")
         }
     }
 
@@ -291,8 +306,8 @@ final class InitialsTests: XCTestCase {
     /// Nor of a name the model found so.
     func testThePossessiveOfInitialsIsNoWordToPick() async throws {
         for pieces in [[], [("J.D.", "FIRST_NAME")]] {
-            let made = try await Deidentifier(detector: ScriptedDetector(pieces: pieces)).transcript("Client: J.D.'s wife, J.D.’s dog.")
-            XCTAssertEqual(Removal(made).pieces(ofTurn: 0).filter { $0.kind == .word }.map(\.text), ["wife", "dog"])
+            let made = try await Deidentifier(detector: ScriptedDetector(pieces: pieces)).transcript("Client: J.D.'s wife, J.D.’s dog, J.D.'S cat, J.D.'so what.")
+            XCTAssertEqual(Removal(made).pieces(ofTurn: 0).filter { $0.kind == .word }.map(\.text), ["wife", "dog", "cat", "so", "what"])
         }
     }
 }
