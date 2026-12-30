@@ -31,6 +31,18 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(found("id 123-456789"), ["123-456789=ID_NUM"])
     }
 
+    /// As Apple's recognizer writes them, and as it loses a period.
+    func testInitialsGoHoweverTheirPeriodsAreWritten() {
+        XCTAssertEqual(found("J.D. rang. J.D.'s wife, J. D. Miller, J.D, and I saw T.J. I left."),
+                       ["J.D=INITIALS", "J.D=INITIALS", "J. D=INITIALS", "J.D=INITIALS", "T.J=INITIALS"])
+    }
+
+    /// To lose one of these changes the note.
+    func testWhatANoteIsAboutIsNobodysInitials() {
+        XCTAssertEqual(found("O.C.D., A.D.H.D., P.T.S.D. or C.B.T in the E.R. of the U.S, an A.A. meeting at 9 P.M. in D.C."), [])
+        XCTAssertEqual(found("Plan B. I took vitamin D. A week later, plan B.Then OCD, ER, JD."), [])
+    }
+
     func testRangesHoldAfterAnEmDashAndAnEmoji() {
         let text = "fine — really 👍🏽 — until August 3rd, call 555-0199"
         XCTAssertEqual(found(text), ["August 3rd=DATE", "555-0199=PHONE"])
@@ -277,6 +289,18 @@ final class DeidentifierTests: XCTestCase {
         let inside = try await Deidentifier(detector: ScriptedDetector(pieces: [("me@example.com", "EMAIL"), ("me", "FIRST_NAME")]))
             .deidentify("Client: write to me@example.com", kind: .transcript)
         XCTAssertFalse(inside.namesFound)
+    }
+
+    /// Or the warning that no names were found, by which a model that has
+    /// stopped working is noticed, would stay away.
+    func testInitialsAreReplacedButAreNoNameTheModelFound() async throws {
+        let none = try await Deidentifier(detector: ScriptedDetector()).deidentify("J.D. rang.", kind: .note)
+        XCTAssertEqual(none.text, "[INITIALS_1]. rang.")
+        XCTAssertFalse(none.namesFound)
+        // Found by the model once, they are that name everywhere.
+        let made = try await Deidentifier(detector: ScriptedDetector(pieces: [("J.D.", "FIRST_NAME")])).deidentify("J.D. rang. J.D. and P.J. left.", kind: .note)
+        XCTAssertEqual(made.text, "[FIRST_NAME_1]. rang. [FIRST_NAME_1]. and [INITIALS_1]. left.")
+        XCTAssertTrue(made.namesFound)
     }
 
     func testAFailingDetectorThrowsInsteadOfPassingTextThrough() async {
