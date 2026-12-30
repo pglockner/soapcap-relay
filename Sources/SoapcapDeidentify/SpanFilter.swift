@@ -54,6 +54,17 @@ public enum SpanFilter {
         return kept
     }
 
+    /// Those of `spans` that nothing in `others` overlaps. `others` don't
+    /// overlap each other.
+    static func apart(_ spans: [Span], from others: [Span]) -> [Span] {
+        let others = inOrder(others)
+        var next = 0
+        return inOrder(spans).filter { span in
+            while next < others.count, others[next].range.upperBound <= span.range.lowerBound { next += 1 }
+            return next == others.count || others[next].range.lowerBound >= span.range.upperBound
+        }
+    }
+
     /// By position; at the same start the longer first, then the surer.
     private static func inOrder(_ spans: [Span]) -> [Span] {
         spans.enumerated().sorted { a, b in

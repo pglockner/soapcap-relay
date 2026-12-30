@@ -393,8 +393,8 @@ public struct Removal: Equatable, Sendable {
             if let token = text[i...].prefixMatch(of: /\[[A-Z][A-Z0-9_]*_[0-9]+\]/) {
                 add(token.output, .token)
                 i = token.range.upperBound
-                // Its possessive is no word.
-                if let possessive = text[i...].prefixMatch(of: /['’]s\b/) {
+                // Its possessive is no word, nor after initials: "[INITIALS_1].'s".
+                if let possessive = text[i...].prefixMatch(of: /\.?['’]s\b/) {
                     between += possessive.output
                     i = possessive.range.upperBound
                 }

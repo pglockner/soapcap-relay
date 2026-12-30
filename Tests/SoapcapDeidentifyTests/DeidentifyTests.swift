@@ -31,18 +31,6 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(found("id 123-456789"), ["123-456789=ID_NUM"])
     }
 
-    /// As Apple's recognizer writes them, and as it loses a period.
-    func testInitialsGoHoweverTheirPeriodsAreWritten() {
-        XCTAssertEqual(found("J.D. rang. J.D.'s wife, J. D. Miller, J.D, and I saw T.J. I left."),
-                       ["J.D=INITIALS", "J.D=INITIALS", "J. D=INITIALS", "J.D=INITIALS", "T.J=INITIALS"])
-    }
-
-    /// To lose one of these changes the note.
-    func testWhatANoteIsAboutIsNobodysInitials() {
-        XCTAssertEqual(found("O.C.D., A.D.H.D., P.T.S.D. or C.B.T in the E.R. of the U.S, an A.A. meeting at 9 P.M. in D.C."), [])
-        XCTAssertEqual(found("Plan B. I took vitamin D. A week later, plan B.Then OCD, ER, JD."), [])
-    }
-
     func testRangesHoldAfterAnEmDashAndAnEmoji() {
         let text = "fine — really 👍🏽 — until August 3rd, call 555-0199"
         XCTAssertEqual(found(text), ["August 3rd=DATE", "555-0199=PHONE"])
@@ -249,6 +237,55 @@ final class RepeatPlacesTests: XCTestCase {
     }
 }
 
+final class InitialsTests: XCTestCase {
+    func testInitialsWithPeriodsGo() async throws {
+        try await check("J.D. rang. J.D.'s wife, J.D, and P.J. Miller.", [], "[INITIALS_1]. rang. [INITIALS_1].'s wife, [INITIALS_1], and [INITIALS_2]. Miller.")
+    }
+
+    /// To lose one of these changes the note.
+    func testWhatANoteIsAboutIsNobodysInitials() async throws {
+        for said in ["A.A.", "N.A.", "O.A.", "E.R.", "S.I.", "H.I.", "D.V.", "S.A.", "E.D.", "O.D.", "P.T.", "R.X.", "D.X.", "V.A.", "M.D.", "D.O.", "N.P.", "R.N.", "P.A.",
+                     "B.P.", "U.S.", "D.C.", "O.C.D.", "P.T.S.D.", "C.B.T", "O. C. D."] {
+            try await check("It was \(said) again.", [], "It was \(said) again.")
+        }
+        for said in ["e.g. this", "at 9 p.m.", "3.5 or 1.0", "Plan B. I took vitamin D. A week later", "got a B. D. said so", "plan B.Then", "OCD, ER, JD"] {
+            try await check(said, [], said)
+        }
+    }
+
+    /// Whatever the model found there stands, however unsure it was.
+    func testInitialsGiveWayToAnythingFound() async throws {
+        try await check("From C.A. to C.A. again.", [("C.A.", "LOCATION")], "From [LOCATION_1]. to [LOCATION_1]. again.")
+        // Overlapped in part, they join nothing and split nobody in two.
+        try await check("Dr. J.D. Smith rang. D. Smith left.", [("D. Smith", "LAST_NAME")], "Dr. J.[LAST_NAME_1] rang. [LAST_NAME_1] left.")
+        let text = "J.D. rang. J.D. left.", unsure = Span(text.range(of: "J.D")!, "FIRST_NAME", confidence: 0.5)
+        let made = try await Deidentifier(detector: FixedDetector(found: [unsure])).deidentify(text, kind: .note)
+        XCTAssertEqual(made.text, "[FIRST_NAME_1]. rang. [FIRST_NAME_1]. left.")
+        XCTAssertTrue(made.namesFound)
+    }
+
+    /// Or the warning that no names were found, by which a model that has
+    /// stopped working is noticed, would stay away.
+    func testInitialsAreNoNameTheModelFound() async throws {
+        let made = try await Deidentifier(detector: ScriptedDetector()).deidentify("J.D. rang.", kind: .note)
+        XCTAssertFalse(made.namesFound)
+    }
+
+    /// Nor of a name the model found so.
+    func testThePossessiveOfInitialsIsNoWordToPick() async throws {
+        for pieces in [[], [("J.D.", "FIRST_NAME")]] {
+            let made = try await Deidentifier(detector: ScriptedDetector(pieces: pieces)).transcript("Client: J.D.'s wife, J.D.’s dog.")
+            XCTAssertEqual(Removal(made).pieces(ofTurn: 0).filter { $0.kind == .word }.map(\.text), ["wife", "dog"])
+        }
+    }
+}
+
+/// `text` as it comes out when each of `pieces` is found once.
+private func check(_ text: String, _ pieces: [(String, String)], _ expected: String, line: UInt = #line) async throws {
+    let made = try await Deidentifier(detector: ScriptedDetector(pieces: pieces)).deidentify(text, kind: .note)
+    XCTAssertEqual(made.text, expected, line: line)
+}
+
 private struct FixedDetector: PIIDetector {
     let found: [Span]
     func spans(in text: String) async throws -> [Span] { found }
@@ -289,18 +326,6 @@ final class DeidentifierTests: XCTestCase {
         let inside = try await Deidentifier(detector: ScriptedDetector(pieces: [("me@example.com", "EMAIL"), ("me", "FIRST_NAME")]))
             .deidentify("Client: write to me@example.com", kind: .transcript)
         XCTAssertFalse(inside.namesFound)
-    }
-
-    /// Or the warning that no names were found, by which a model that has
-    /// stopped working is noticed, would stay away.
-    func testInitialsAreReplacedButAreNoNameTheModelFound() async throws {
-        let none = try await Deidentifier(detector: ScriptedDetector()).deidentify("J.D. rang.", kind: .note)
-        XCTAssertEqual(none.text, "[INITIALS_1]. rang.")
-        XCTAssertFalse(none.namesFound)
-        // Found by the model once, they are that name everywhere.
-        let made = try await Deidentifier(detector: ScriptedDetector(pieces: [("J.D.", "FIRST_NAME")])).deidentify("J.D. rang. J.D. and P.J. left.", kind: .note)
-        XCTAssertEqual(made.text, "[FIRST_NAME_1]. rang. [FIRST_NAME_1]. and [INITIALS_1]. left.")
-        XCTAssertTrue(made.namesFound)
     }
 
     func testAFailingDetectorThrowsInsteadOfPassingTextThrough() async {
