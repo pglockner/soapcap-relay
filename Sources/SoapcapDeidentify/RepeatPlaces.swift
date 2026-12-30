@@ -6,44 +6,67 @@ enum RepeatPlaces {
     /// coordinates have labels of their own, and are hardly said twice.
     static let followed = "LOCATION"
 
-    /// What else is to go for the places among `found`, which is all that is
-    /// to go so far, with no overlaps: each place wherever it stands again as
-    /// a whole word, in the capitals it was found in ("Reading", but not
-    /// "reading"). Nothing is replaced where something else already goes, so
-    /// a name stays a name.
-    ///
-    /// The model often finds only the beginning of a place ("New" of "New
-    /// Zealand"), which mustn't go by itself wherever it stands. It is taken
-    /// for a beginning when every time it is found a capitalized word comes
-    /// next. The place is then what is said more than once: "New Zealand",
-    /// but not "Denver Monday".
-    static func spans(in text: String, found: [Span]) -> [Span] {
-        let places = found.filter { $0.label == followed }
-        let others = found.filter { $0.label != followed }
-        func isFree(_ range: Range<String.Index>) -> Bool { !others.contains { $0.range.overlaps(range) } }
+    /// Words that begin a place and are none by themselves. The model often
+    /// finds only them: "New" of "New Zealand", "Salt" of "Salt Lake City".
+    private static let beginnings: Set<Substring> = [
+        "New", "Old", "North", "South", "East", "West", "Northern", "Southern", "Eastern", "Western", "Central", "Upper", "Lower",
+        "Great", "Grand", "Big", "Little", "Long", "United",
+        "San", "Santa", "Santo", "Saint", "St", "Los", "Las", "El", "La", "Des", "Le", "Fort", "Ft", "Port", "Mount", "Mt", "Cape", "Lake",
+        "Salt", "Cedar", "Palm", "Oak", "Pine", "Rock", "Rocky", "Spring", "Silver", "Coral", "Red", "Blue", "Green", "White", "Black",
+        "Puerto", "Costa", "Saudi", "Sri", "Hong", "Rhode", "Baton", "Staten", "Burkina", "Sierra", "Czech",
+    ]
+    /// What no place goes on with, though it has a capital.
+    private static let notPlaces: Set<Substring> = [
+        "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Mr", "Mrs", "Ms", "Dr",
+    ]
 
-        let whole = Set(places.filter { capitalized(after: $0.range, in: text) == nil }.map { text[$0.range] })
-        return places.filter { text[$0.range].first?.isUppercase == true }.flatMap { place -> [Span] in
-            var range = place.range
-            if !whole.contains(text[range]) {
-                while let next = capitalized(after: range, in: text),
-                      repeats(of: text[range.lowerBound..<next.upperBound], in: text).count > 1 {
-                    range = range.lowerBound..<next.upperBound
-                }
-                guard range != place.range else { return [] }
+    /// `found`, which is all that goes so far, with no overlaps, and with it
+    /// each place wherever it stands again as a whole word, in the capitals
+    /// it was found in ("Reading", but not "reading"). Nothing is added where
+    /// something else goes, so a name stays a name.
+    static func adding(to found: [Span], in text: String) -> [Span] {
+        let others = found.filter { $0.label != followed }
+        var places = found.filter { $0.label == followed }
+        for i in places.indices {
+            while isBeginning(text[places[i].range]), let next = nextWord(after: places[i].range, in: text),
+                  !others.contains(where: { $0.range.overlaps(next) }) {
+                places[i].range = places[i].range.lowerBound..<next.upperBound
             }
-            return repeats(of: text[range], in: text).filter(isFree).map { Span($0, followed, confidence: place.confidence) }
+        }
+        let names = Set(places.map { text[$0.range] }.filter { $0.first?.isUppercase == true && !beginnings.contains($0) }.map(straight))
+        let repeats = names.flatMap { name in Rules.matches(of: pattern(for: name), in: text).map { Span($0, followed) } }
+        return SpanFilter.mergingOverlaps(others + places + SpanFilter.apart(repeats, from: others)).map { span in
+            var span = span
+            // One number, however its apostrophe is written.
+            if span.label == followed { span.name = straight(text[span.range]) }
+            return span
         }
     }
 
-    private static func repeats(of place: Substring, in text: String) -> [Range<String.Index>] {
-        let pattern = #"(?<!\w)"# + NSRegularExpression.escapedPattern(for: String(place)) + #"(?!\w)"#
-        return (try? NSRegularExpression(pattern: pattern)).map { Rules.matches(of: $0, in: text) } ?? []
+    private static func isBeginning(_ place: Substring) -> Bool {
+        place.split(whereSeparator: { " .".contains($0) }).allSatisfy(beginnings.contains)
     }
 
-    /// The word a space after `range`, if it has a capital and isn't "I".
-    private static func capitalized(after range: Range<String.Index>, in text: String) -> Range<String.Index>? {
-        guard let next = text[range.upperBound...].prefixMatch(of: /\ (\p{Lu}\w*)/), next.1 != "I" else { return nil }
+    /// The word a space after `range` ("St." may have its period), if it can
+    /// be more of a place: a capital and small letters, so neither "I" nor
+    /// the beginning of "A.A.".
+    private static func nextWord(after range: Range<String.Index>, in text: String) -> Range<String.Index>? {
+        let rest = text[range.upperBound...]
+        let short = ["St", "Ft", "Mt"].contains { text[range].hasSuffix($0) }
+        guard let next = rest.prefixMatch(of: short ? /\.?\ (\p{Lu}\p{Ll}\w*)/ : /\ (\p{Lu}\p{Ll}\w*)/), !notPlaces.contains(next.1) else { return nil }
         return next.1.startIndex..<next.1.endIndex
     }
+
+    /// `name` as a whole word, and not in a longer row of letters ("L.A" in
+    /// "U.C.L.A."), its apostrophes and accents written either way.
+    private static func pattern(for name: String) -> NSRegularExpression {
+        let letters = name.map { letter -> String in
+            if letter == "'" { return "['’]" }
+            let ways = Set([String(letter).precomposedStringWithCanonicalMapping, String(letter).decomposedStringWithCanonicalMapping].map { Array($0.unicodeScalars) })
+            return "(?:" + ways.map { NSRegularExpression.escapedPattern(for: String(String.UnicodeScalarView($0))) }.joined(separator: "|") + ")"
+        }
+        return try! NSRegularExpression(pattern: #"(?<!\w)(?<!\b\w\.)"# + letters.joined() + #"(?!\w)(?!\.\w\b)"#)
+    }
+
+    private static func straight(_ name: Substring) -> String { String(name).replacing("’", with: "'") }
 }

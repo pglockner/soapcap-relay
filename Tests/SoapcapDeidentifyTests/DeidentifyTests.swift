@@ -183,19 +183,22 @@ final class RepeatNamesTests: XCTestCase {
 /// The scripted detector finds each piece once, where it stands first; the
 /// rest is what following a place adds.
 final class RepeatPlacesTests: XCTestCase {
-    private func check(_ text: String, _ pieces: [(String, String)], _ expected: String, line: UInt = #line) async throws {
-        let made = try await Deidentifier(detector: ScriptedDetector(pieces: pieces)).deidentify(text, kind: .note)
-        XCTAssertEqual(made.text, expected, line: line)
-    }
-
     func testAPlaceGoesWhereverItStandsButNotTheOrdinaryWord() async throws {
         try await check("He lives in Reading. I sat reading.\nReading's far, not Readington. A Reading-based firm.", [("Reading", "LOCATION")],
                         "He lives in [LOCATION_1]. I sat reading.\n[LOCATION_1]'s far, not Readington. A [LOCATION_1]-based firm.")
         try await check("From LA. A COLA in LA. By the lake, that lake.", [("LA", "LOCATION"), ("lake", "LOCATION")],
                         "From [LOCATION_1]. A COLA in [LOCATION_1]. By the [LOCATION_2], that lake.")
+        try await check("In L.A. for U.C.L.A. and L.A.X., an LPA, then L.A. again.", [("L.A.", "LOCATION")],
+                        "In [LOCATION_1]. for U.C.L.A. and L.A.X., an LPA, then [LOCATION_1]. again.")
         // Unlike a name, neither its plural nor what is joined to it.
         try await check("Stratford-Upon-Avon, then Paris. Two Parises. Avon is nice.", [("Stratford", "LOCATION"), ("Paris", "LOCATION")],
                         "[LOCATION_1]-Upon-Avon, then [LOCATION_2]. Two Parises. Avon is nice.")
+    }
+
+    /// One place, one number, however it is typed.
+    func testApostrophesAndAccentsAreReadEitherWay() async throws {
+        try await check("From Côte d'Ivoire to Côte d’Ivoire and Co\u{302}te d'Ivoire.", [("Côte d'Ivoire", "LOCATION")],
+                        "From [LOCATION_1] to [LOCATION_1] and [LOCATION_1].")
     }
 
     func testAPlaceOfSeveralWordsIsFollowedAsAWhole() async throws {
@@ -210,21 +213,35 @@ final class RepeatPlacesTests: XCTestCase {
     func testTheBeginningOfAPlaceIsNotFollowedByItself() async throws {
         try await check("To New Zealand. New shoes, New Year. Is New Zealand far?", [("New", "LOCATION")],
                         "To [LOCATION_1]. New shoes, New Year. Is [LOCATION_1] far?")
-        try await check("To Salt Lake City. Salt helps. Salt Lake City is dry.", [("Salt", "LOCATION")],
-                        "To [LOCATION_1]. Salt helps. [LOCATION_1] is dry.")
-        // Said once, the next word may be anything, and it is as it was.
-        try await check("To New Zealand. New shoes.", [("New", "LOCATION")], "To [LOCATION_1] Zealand. New shoes.")
-        try await check("When I was in Tucson Dad rang. Dad cried.", [("Tucson", "LOCATION")], "When I was in [LOCATION_1] Dad rang. Dad cried.")
-        // "I" is no part of a place.
-        try await check("In Denver I slept. In Denver I ate. Denver was hard.", [("Denver", "LOCATION")],
-                        "In [LOCATION_1] I slept. In [LOCATION_1] I ate. [LOCATION_1] was hard.")
+        try await check("To Salt Lake City Monday. Salt helps. Salt Lake City is dry.", [("Salt", "LOCATION")],
+                        "To [LOCATION_1] Monday. Salt helps. [LOCATION_1] is dry.")
+        try await check("From St. Louis to St. Paul on Oak St. and St. Louis.", [("St.", "LOCATION")], "From [LOCATION_1] to St. Paul on Oak St. and [LOCATION_1].")
+        // It takes in nothing that can't be more of a place, or already goes.
+        for rest in [" Monday", " A.A. group", " AA group", " Dr. Kim", " I went", "\nHaven", ", Haven"] {
+            try await check("Up North\(rest). North of here.", [("North", "LOCATION")], "Up [LOCATION_1]\(rest). North of here.")
+        }
+        try await check("In New York. New York.", [("New", "LOCATION"), ("York", "LAST_NAME")], "In [LOCATION_1] [LAST_NAME_1]. New [LAST_NAME_1].")
+    }
+
+    /// Whatever stands after it, however often.
+    func testAnyOtherPlaceTakesInNothing() async throws {
+        for next in ["Monday", "Mom", "A.A.", "AA", "D.C.", "Dr. Kim", "Medical Center"] {
+            try await check("In Denver \(next) rang. In Denver \(next) cried. Denver was nice.", [("Denver", "LOCATION")],
+                            "In [LOCATION_1] \(next) rang. In [LOCATION_1] \(next) cried. [LOCATION_1] was nice.")
+        }
     }
 
     /// Whatever else goes keeps its token, also where a place is a part of it.
     func testNothingElseThatGoesIsChangedByAPlace() async throws {
         try await check("Mr. York left New York. New York is loud.", [("York", "LAST_NAME"), ("New York", "LOCATION")],
                         "Mr. [LAST_NAME_1] left [LOCATION_1]. New [LAST_NAME_1] is loud.")
-        try await check("In Boston, at 5 Boston Road.", [("Boston", "LOCATION"), ("5 Boston Road", "STREET_ADDRESS")], "In [LOCATION_1], at [STREET_ADDRESS_1].")
+        try await check("In Boston, at 5 Boston Road, not 7 Boston Road.", [("Boston", "LOCATION"), ("5 Boston Road", "STREET_ADDRESS")],
+                        "In [LOCATION_1], at [STREET_ADDRESS_1], not 7 [LOCATION_1] Road.")
+    }
+
+    /// An address may be anything, down to "Main Street", so it isn't followed.
+    func testAStreetAddressIsNotFollowed() async throws {
+        try await check("On Main Street. That main street, Main Street.", [("Main Street", "STREET_ADDRESS")], "On [STREET_ADDRESS_1]. That main street, Main Street.")
     }
 
     /// The model took one word for a place here and for a person there.

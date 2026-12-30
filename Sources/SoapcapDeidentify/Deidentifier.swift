@@ -41,7 +41,7 @@ public struct Deidentifier: Sendable {
             spans = spans.filter { !Self.nameLabels.contains($0.label) } + RepeatNames.spans(in: body, found: spans)
             spans = SpanFilter.mergingOverlaps(spans)
             // Then places, and last initials, each only where nothing else goes, so no name changes for them.
-            spans = SpanFilter.mergingOverlaps(spans + RepeatPlaces.spans(in: body, found: spans))
+            spans = RepeatPlaces.adding(to: spans, in: body)
             spans += SpanFilter.apart(Initials.spans(in: body), from: spans)
         }
         let (redacted, summary) = Redactor.redact(body, spans)
